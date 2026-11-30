@@ -81,6 +81,20 @@ describe("Google RTDN — pending downgrade", () => {
     expect(rows[0]).toMatchObject({ externalSubscriptionId: "T9", planId: "p-core", pendingPlanId: null });
   });
 
+  it.each([[3, "CANCELED"], [13, "EXPIRED"]])("%s (%s) for a token replaced by a plan switch leaves the row alone", async (type) => {
+    rows[0].pendingPlanId = null;
+    live.T2 = { ...line("elite"), canceledStateContext: { replacementCancellation: {} } };
+    const res = await fire(type);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(rows[0]).toMatchObject({ status: "active", cancelAtPeriodEnd: false, planId: "p-elite" });
+  });
+
+  it("a real cancel still flags the row as cancelling", async () => {
+    live.T2 = { ...line("elite"), canceledStateContext: { userInitiatedCancellation: {} } };
+    await fire(3);
+    expect(rows[0].cancelAtPeriodEnd).toBe(true);
+  });
+
   it("an unknown token with no live link is acknowledged and ignored", async () => {
     const res = await fire(2, "nobody");
     expect(res.status).toHaveBeenCalledWith(200);

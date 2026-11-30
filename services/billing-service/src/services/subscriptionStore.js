@@ -100,6 +100,7 @@ export async function fetchGoogleState(purchaseToken, { throwOnError = false } =
       expiry: line.expiryTime ? new Date(line.expiryTime) : null,
       // autoRenewingPlan is absent/false once the user cancels in Play.
       cancelAtPeriodEnd: !line.autoRenewingPlan?.autoRenewEnabled,
+      productCode: line.offerDetails?.basePlanId?.trim().toLowerCase() || null,
     };
   } catch (err) {
     log.error({ err: err.message }, "[fetchGoogleState] failed");
@@ -189,6 +190,7 @@ export async function fetchAppleState(originalTransactionId, { throwOnError = fa
       status: last.status,
       expiry: tx?.expiresDate ? new Date(tx.expiresDate) : null,
       cancelAtPeriodEnd: renewal ? renewal.autoRenewStatus === 0 : null,
+      productCode: tx?.productId ?? null,
       source: "statuses",
     };
   } catch (err) {
@@ -227,6 +229,18 @@ export async function fetchAppleState(originalTransactionId, { throwOnError = fa
  * transitions stay with the webhooks and the expiry cron. In non-production the
  * period end is not touched (sandbox timelines are accelerated).
  */
+/**
+ * Fallback for a renewal notification that never arrived or could not read the store: once a pending downgrade's
+ * date has passed, take the plan from what the store now bills (never a blind apply of pendingPlanId, since a
+ * missed revert would make that wrong). Before the date it does nothing: Google already reports the lower base plan
+ * the moment a downgrade is bought.
+ */
+export async function pendingPlanPatch(db, sub, live, now = new Date()) {
+  if (!sub.pendingPlanId || !sub.pendingEffectiveAt || now < new Date(sub.pendingEffectiveAt) || !live?.productCode) return {};
+  const plan = await db.subscriptionPlan.findFirst({ where: { code: live.productCode, isActive: true } });
+  return plan ? { planId: plan.id, pendingPlanId: null, pendingEffectiveAt: null } : {};
+}
+
 export async function reconcileSubscription(db, sub, { force = false } = {}) {
   if (!isStoreManaged(sub.store) || !isStoreIssuedId(sub.externalSubscriptionId)) return sub;
   const stale = !sub.lastVerifiedAt || Date.now() - new Date(sub.lastVerifiedAt).getTime() > RECONCILE_STALE_MS;
@@ -240,7 +254,8 @@ export async function reconcileSubscription(db, sub, { force = false } = {}) {
   const data = { lastVerifiedAt: new Date() };
   if (typeof live.cancelAtPeriodEnd === "boolean") data.cancelAtPeriodEnd = live.cancelAtPeriodEnd;
   if (live.expiry && process.env.NODE_ENV === "production") data.currentPeriodEnd = live.expiry;
-  return db.expertSubscription.update({ where: { id: sub.id }, data, include: { plan: true } });
+  Object.assign(data, await pendingPlanPatch(db, sub, live));
+  return db.expertSubscription.update({ where: { id: sub.id }, data, include: { plan: true, pendingPlan: true } });
 }
 
 /**

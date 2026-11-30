@@ -175,6 +175,16 @@ export const handleNotification = async (req, res, next) => {
       "[googlePlayWebhookController] Processing RTDN notification"
     );
 
+    // A plan switch cancels the old token (replacementCancellation) and the new token carries the subscription on.
+    // If this arrives before the app verifies the new token, it must not flag the row as cancelling or expire it.
+    const cancelLive = notificationType === RTDN.CANCELED || notificationType === RTDN.EXPIRED
+      ? await fetchPlaySubscription(externalSubscriptionId)
+      : null;
+    if (cancelLive?.canceledStateContext?.replacementCancellation) {
+      log.info({ notificationType, subscriptionId: subscription.id }, "[googlePlayWebhookController] Old token replaced by a plan switch — no action");
+      return res.status(200).send("OK");
+    }
+
     const eventNote = {
       [RTDN.RENEWED]: ["RENEWED", "Google charged the renewal; period extended"],
       [RTDN.RECOVERED]: ["RENEWED", "Payment recovered; access restored"],
@@ -242,8 +252,7 @@ export const handleNotification = async (req, res, next) => {
       case RTDN.CANCELED: {
         // User disabled auto-renewal — access continues until the verified expiry.
         // Cancellation != expiration: status stays as-is. Confirm against the Play API.
-        const live = await fetchPlaySubscription(externalSubscriptionId);
-        const liveExpiry = live?.lineItems?.[0]?.expiryTime;
+        const liveExpiry = cancelLive?.lineItems?.[0]?.expiryTime;
         const wasEnabled = !subscription.cancelAtPeriodEnd;
         await db.expertSubscription.update({
           where: { id: subscription.id },

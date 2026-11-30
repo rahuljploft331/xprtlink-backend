@@ -261,6 +261,7 @@ export async function holdGoogleDowngrade(db, { purchaseToken, linkedPurchaseTok
       const clash = await tx.expertSubscription.findFirst({ where: { store: "google", externalSubscriptionId: purchaseToken } });
       if (clash && clash.id !== row.id) return null;
       data.externalSubscriptionId = purchaseToken;
+      data.cancelAtPeriodEnd = false; // the new token is a fresh auto-renewing purchase
     }
     return tx.expertSubscription.update({
       where: { id: row.id },

@@ -2171,7 +2171,7 @@ export async function checkPurchaseEligibility(auth, input = {}) {
         const code = SUBSCRIPTION_ERROR.DOWNGRADE_SCHEDULED;
         return { eligible: false, code, reason: code, message: getMessage("subscriptionDowngradeAlreadyScheduled"), activeSubscription };
       }
-      return { eligible: true, code: null, reason: null, action: "downgrade", activeSubscription, downgrade: { ...change, effectiveAt: toIso(activeSub.currentPeriodEnd) } };
+      return { eligible: true, code: null, reason: null, action: "downgrade", activeSubscription, downgrade: { ...change, effectiveAt: toIso(activeSub.pendingEffectiveAt ?? activeSub.currentPeriodEnd) } };
     }
     // Buying the current plan again while a downgrade waits cancels the downgrade.
     if (relation === PLAN_CHANGE.SAME && activeSub.pendingPlanId) {
@@ -2279,7 +2279,7 @@ export async function getMySubscription(auth, { includePending = false } = {}) {
   // A downgrade waits for the end of the paid period; show it as pending so the expert can see it was scheduled.
   // In-app (Apple/Google) downgrades are stored on the row, so they are always returned. Stripe's live in the
   // Stripe schedule: opt-in (?pending=1), since it costs a Stripe call and only the website needs it.
-  let pendingPlanChange = IN_APP_STORES.includes(current.store) ? toPendingPlanChange(subscription) : null;
+  let pendingPlanChange = IN_APP_STORES.includes(current.store) ? toPendingPlanChange(current) : null;
   if (includePending && current.store === "stripe" && current.externalSubscriptionId) {
     try {
       const change = await stripeSvc.getScheduledPriceChange(current.externalSubscriptionId);

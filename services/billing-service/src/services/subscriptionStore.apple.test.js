@@ -23,7 +23,7 @@ vi.mock("@apple/app-store-server-library", () => ({
 vi.mock("googleapis", () => ({ google: {} }));
 vi.mock("@xprtlink/shared/lib/internalFetch.js", () => ({ internalPost: vi.fn() }));
 
-const { fetchAppleState, StoreUnavailableError } = await import("./subscriptionStore.js");
+const { fetchAppleState, pendingPlanPatch, StoreUnavailableError } = await import("./subscriptionStore.js");
 
 const TX = "2000001240874789";
 const DAY = 86400000;
@@ -109,5 +109,24 @@ describe("fetchAppleState — not configured", () => {
     delete process.env.APPLE_ISSUER_ID;
     await expect(fetchAppleState(TX, { throwOnError: true })).resolves.toBeNull();
     expect(api.getAllSubscriptionStatuses).not.toHaveBeenCalled();
+  });
+});
+
+describe("pendingPlanPatch — late renewal fallback", () => {
+  const plans = { core: { id: "p-core" }, elite: { id: "p-elite" } };
+  const db = { subscriptionPlan: { findFirst: async ({ where }) => plans[where.code] ?? null } };
+  const due = { pendingPlanId: "p-core", pendingEffectiveAt: new Date(Date.now() - DAY) };
+
+  it("applies the plan the store bills once the downgrade date has passed", async () => {
+    expect(await pendingPlanPatch(db, due, { productCode: "core" })).toEqual({ planId: "p-core", pendingPlanId: null, pendingEffectiveAt: null });
+  });
+  it("follows the store, not pendingPlanId (a revert the webhook missed)", async () => {
+    expect(await pendingPlanPatch(db, due, { productCode: "elite" })).toMatchObject({ planId: "p-elite", pendingPlanId: null });
+  });
+  it("does nothing before the date, without a pending plan, or when the product is unknown", async () => {
+    expect(await pendingPlanPatch(db, { ...due, pendingEffectiveAt: new Date(Date.now() + DAY) }, { productCode: "core" })).toEqual({});
+    expect(await pendingPlanPatch(db, { pendingPlanId: null }, { productCode: "core" })).toEqual({});
+    expect(await pendingPlanPatch(db, due, { productCode: "retired" })).toEqual({});
+    expect(await pendingPlanPatch(db, due, {})).toEqual({});
   });
 });

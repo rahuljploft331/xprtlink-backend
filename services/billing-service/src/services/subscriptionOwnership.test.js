@@ -87,9 +87,9 @@ describe("holdGoogleDowngrade — paid plan stays until the period ends", () => 
   const r0 = () => db.expertSubscription.rows[0];
 
   it("a lower plan on a linked token keeps the paid plan, records the pending one and moves to the new token", async () => {
-    reload([row({ id: "g1", plan: "elite", expertProfileId: "A", externalSubscriptionId: "T1" })]);
+    reload([row({ id: "g1", plan: "elite", expertProfileId: "A", externalSubscriptionId: "T1", cancelAtPeriodEnd: true })]);
     expect(await hold("core", "T2", "T1")).toBeTruthy();
-    expect(r0()).toMatchObject({ planId: PLANS.elite.id, pendingPlanId: PLANS.core.id, pendingEffectiveAt: future, externalSubscriptionId: "T2" });
+    expect(r0()).toMatchObject({ planId: PLANS.elite.id, pendingPlanId: PLANS.core.id, pendingEffectiveAt: future, externalSubscriptionId: "T2", cancelAtPeriodEnd: false });
   });
 
   it("a replay of the downgrade token is idempotent; a new lower target keeps the original date", async () => {
