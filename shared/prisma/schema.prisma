@@ -562,6 +562,7 @@ model SubscriptionPlan {
   updatedAt           DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   subscriptions ExpertSubscription[]
+  pendingSubscriptions ExpertSubscription[] @relation("PendingPlan")
 
   @@map("subscription_plans")
 }
@@ -1193,11 +1194,15 @@ model ExpertSubscription {
   trialEndsAt            DateTime?                @map("trial_ends_at") @db.Timestamptz(6)
   /// Last time store state (verified notification or store API call) was applied.
   lastVerifiedAt         DateTime?                @map("last_verified_at") @db.Timestamptz(6)
+  /// In-app downgrade waiting for the paid period to end (Apple/Google). planId keeps the plan paid for until then.
+  pendingPlanId          String?                  @map("pending_plan_id") @db.Uuid
+  pendingEffectiveAt     DateTime?                @map("pending_effective_at") @db.Timestamptz(6)
   createdAt              DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  expert ExpertProfile    @relation(fields: [expertProfileId], references: [id], onDelete: Cascade)
-  plan   SubscriptionPlan @relation(fields: [planId], references: [id])
+  expert      ExpertProfile     @relation(fields: [expertProfileId], references: [id], onDelete: Cascade)
+  plan        SubscriptionPlan  @relation(fields: [planId], references: [id])
+  pendingPlan SubscriptionPlan? @relation("PendingPlan", fields: [pendingPlanId], references: [id], onDelete: SetNull)
 
   @@unique([store, externalSubscriptionId])
   @@index([expertProfileId])
