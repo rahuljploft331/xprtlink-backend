@@ -70,6 +70,17 @@ beforeEach(() => {
   reload([]);
 });
 
+describe("activateStoreSubscription — pending downgrade", () => {
+  it("a replay of the same plan keeps the pending downgrade; a different plan clears it", async () => {
+    reload([row({ id: "a1", plan: "elite", expertProfileId: "A", externalSubscriptionId: "otid", store: "apple", pendingPlanId: PLANS.core.id, pendingEffectiveAt: future })]);
+    const apple = (plan) => activateStoreSubscription(db, { store: "apple", externalSubscriptionId: "otid", plan: PLANS[plan], expertProfileId: "A", now, periodEnd: future });
+    await apple("elite");
+    expect(db.expertSubscription.rows[0].pendingPlanId).toBe(PLANS.core.id);
+    await apple("core");
+    expect(db.expertSubscription.rows[0]).toMatchObject({ planId: PLANS.core.id, pendingPlanId: null, pendingEffectiveAt: null });
+  });
+});
+
 describe("activateStoreSubscription — plan hierarchy", () => {
   it.each([["core", "professional"], ["core", "elite"], ["professional", "elite"]])("%s → %s succeeds and retires the old row", async (from, to) => {
     reload([row({ id: "old", plan: from, expertProfileId: "A", externalSubscriptionId: "tok-old" })]);

@@ -191,6 +191,8 @@ export async function activateStoreSubscription(db, p) {
       update: {
         expertProfileId,
         planId: plan.id,
+        // A different plan means any waiting downgrade was applied or replaced. A replay of the same plan keeps it.
+        ...(prior && prior.planId !== plan.id ? { pendingPlanId: null, pendingEffectiveAt: null } : {}),
         status: "active",
         currentPeriodStart: now,
         currentPeriodEnd: periodEnd,

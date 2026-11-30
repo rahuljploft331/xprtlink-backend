@@ -78,6 +78,14 @@ describe("DID_RENEW carries the plan", () => {
     expect(res.status).toHaveBeenCalledWith(200);
   });
 
+  it("clears the pending downgrade once the renewal applies it", async () => {
+    Object.assign(row, { pendingPlanId: "p-core", pendingEffectiveAt: row.currentPeriodEnd });
+    decoded.transaction.productId = "core";
+    await fire("DID_RENEW");
+    expect(row.planId).toBe("p-core");
+    expect(row.pendingPlanId).toBeNull();
+  });
+
   it("leaves the plan alone when the product is unchanged", async () => {
     await fire("DID_RENEW");
     expect(row.planId).toBe("p-elite");
@@ -100,6 +108,9 @@ describe("DID_CHANGE_RENEWAL_PREF", () => {
     expect(row.currentPeriodEnd).toBe(periodEnd);
     expect(row.status).toBe("active");
     expect(res.status).toHaveBeenCalledWith(200);
+    // Recorded so the app and website can show "changes to Core on <date>".
+    expect(row.pendingPlanId).toBe("p-core");
+    expect(row.pendingEffectiveAt).toBe(periodEnd);
   });
 
   it("UPGRADE applies immediately", async () => {
@@ -111,19 +122,25 @@ describe("DID_CHANGE_RENEWAL_PREF", () => {
 
     expect(row.planId).toBe("p-elite");
     expect(row.cancelAtPeriodEnd).toBe(false);
+    expect(row.pendingPlanId).toBeNull();
   });
 
-  it("a reverted pending change leaves the row as-is", async () => {
+  it("a reverted pending change keeps the plan and clears the pending downgrade", async () => {
+    Object.assign(row, { pendingPlanId: "p-core", pendingEffectiveAt: row.currentPeriodEnd });
     decoded.renewal = { autoRenewProductId: "elite" };
     const res = await fire("DID_CHANGE_RENEWAL_PREF", undefined);
 
     expect(row.planId).toBe("p-elite");
+    expect(row.pendingPlanId).toBeNull();
+    expect(row.pendingEffectiveAt).toBeNull();
     expect(res.status).toHaveBeenCalledWith(200);
   });
 
-  it("still answers 200 when renewal info cannot be decoded", async () => {
+  it("still answers 200 when renewal info cannot be decoded, and keeps a recorded downgrade", async () => {
+    Object.assign(row, { pendingPlanId: "p-pro", pendingEffectiveAt: row.currentPeriodEnd });
     decoded.renewal = null;
     const res = await fire("DID_CHANGE_RENEWAL_PREF", "DOWNGRADE");
     expect(res.status).toHaveBeenCalledWith(200);
+    expect(row.pendingPlanId).toBe("p-pro");
   });
 });

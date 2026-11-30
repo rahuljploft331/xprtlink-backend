@@ -3,6 +3,9 @@ import { notifyAutoRenewDisabled } from "../services/subscriptionStore.js";
 import { logger } from "@xprtlink/shared/lib/logger.js";
 import { logSubscriptionEvent } from "../services/subscriptionLog.js";
 import { hasActiveEntitlement } from "../services/subscriptionRules.js";
+/** Clears an in-app downgrade that is no longer waiting (applied, reverted or replaced by an upgrade). */
+const NO_PENDING = { pendingPlanId: null, pendingEffectiveAt: null };
+
 const log = logger.child({ module: "appleWebhookController" });
 import {
   SignedDataVerifier,
@@ -154,6 +157,7 @@ export const handleNotification = async (req, res, next) => {
                 // A downgrade scheduled earlier lands here: Apple renews on the new
                 // product, so the row has to follow or the expert keeps the old tier.
                 ...(await planPatchFor(transactionInfo?.productId)),
+                ...NO_PENDING,
                 currentPeriodEnd: newPeriodEnd,
                 status: "active",
                 cancelAtPeriodEnd: false,
@@ -305,6 +309,7 @@ export const handleNotification = async (req, res, next) => {
                 where: { id: subscription.id },
                 data: {
                   ...(await planPatchFor(transactionInfo?.productId)),
+                  ...NO_PENDING,
                   currentPeriodEnd: newPeriodEnd,
                   status: "active",
                   cancelAtPeriodEnd: false,
@@ -319,9 +324,19 @@ export const handleNotification = async (req, res, next) => {
               break;
             }
 
-            // DOWNGRADE and the revert case are both deferred: record only. Touching
-            // planId here would strip paid access the subscriber still owns.
-            await update({ where: { id: subscription.id }, data: {} });
+            // DOWNGRADE and the revert case never touch planId (that would strip paid access the subscriber
+            // still owns); they only record or clear the pending plan so the app and website can show it.
+            const pendingPlan = subtype === "DOWNGRADE" && autoRenewProductId
+              ? await db.subscriptionPlan.findFirst({ where: { code: autoRenewProductId, isActive: true } })
+              : null;
+            await update({
+              where: { id: subscription.id },
+              data: subtype !== "DOWNGRADE"
+                ? NO_PENDING
+                : pendingPlan && pendingPlan.id !== subscription.planId
+                  ? { pendingPlanId: pendingPlan.id, pendingEffectiveAt: subscription.currentPeriodEnd }
+                  : {}, // product unknown or undecodable: keep whatever was recorded
+            });
             logSubscriptionEvent(subtype === "DOWNGRADE" ? "DOWNGRADE_SCHEDULED" : "RENEWAL_PREF_REVERTED", {
               store: "apple", plan: planCode, expertProfileId: subscription.expertProfileId,
               note: subtype === "DOWNGRADE"
