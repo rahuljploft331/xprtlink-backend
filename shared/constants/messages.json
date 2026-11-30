@@ -252,6 +252,7 @@
   "subscriptionOwnedByAnotherAccountMessage": "An active subscription is already associated with another account. Please manage your existing subscription through the original account and the store where you purchased it. Once the subscription has expired or the store confirms that a new purchase is permitted, you can subscribe using this account.",
   "subscriptionDowngradeBlocked": "You cannot downgrade while your current subscription is active. You can switch to a lower plan after it expires.",
   "subscriptionAlreadyActive": "You already have this plan active. No new purchase is needed.",
+  "subscriptionDowngradeScheduled": "Your plan change is scheduled. You keep your current plan until your billing period ends.",
   "subscriptionDowngradeAlreadyScheduled": "This plan change is already scheduled. It starts when your current billing period ends.",
   "planNotAvailableOnWeb": "This plan is not available for web checkout yet. Please subscribe from the mobile app.",
   "planNotFound": "That plan could not be found.",

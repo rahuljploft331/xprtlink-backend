@@ -7,7 +7,7 @@ import { logSubscriptionEvent } from "../services/subscriptionLog.js";
 import { getMessage } from "@xprtlink/shared/utils/messages.js";
 import { sendEmail, renderEmailTemplate } from "@xprtlink/shared/lib/email.js";
 import { cancelSupersededSubscriptions } from "../services/billingService.js";
-import { activateStoreSubscription } from "../services/subscriptionOwnership.js";
+import { activateStoreSubscription, holdGoogleDowngrade } from "../services/subscriptionOwnership.js";
 const log = logger.child({ module: "googleIapController" });
 
 function getGoogleClient() {
@@ -78,6 +78,32 @@ export const verifyPurchase = async (req, res, next) => {
       periodEnd = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
     } else if (periodEnd.getTime() <= now.getTime()) {
       throw badRequest("subscriptionExpired");
+    }
+
+    // A downgrade (or cancelling one) continues this account's live row: the paid plan stays until the period ends.
+    const held = await holdGoogleDowngrade(db, {
+      purchaseToken,
+      linkedPurchaseToken: purchase.linkedPurchaseToken ?? null,
+      plan,
+      expertProfileId: req.auth.expertProfileId,
+      now,
+    });
+    if (held) {
+      const pending = held.pendingPlan && held.pendingEffectiveAt
+        ? { planCode: held.pendingPlan.code, planName: held.pendingPlan.name, effectiveAt: new Date(held.pendingEffectiveAt).toISOString() }
+        : null;
+      logSubscriptionEvent(pending ? "DOWNGRADE_SCHEDULED" : "RENEWAL_PREF_REVERTED", {
+        store: "google", plan: held.plan?.code, expertProfileId: req.auth.expertProfileId,
+        note: pending
+          ? `Will switch to ${pending.planCode} at the next renewal (${pending.effectiveAt}); current plan stays until then`
+          : "Pending plan change cancelled; current plan continues",
+      });
+      const { pendingPlan: _pendingPlan, ...row } = held;
+      return res.status(200).json({
+        success: true,
+        message: getMessage(pending ? "subscriptionDowngradeScheduled" : "googlePlaySubscriptionVerified"),
+        data: { ...row, gateway: row.store, subscribedVia: row.store, supersededSubscriptions: [], pendingPlanChange: pending },
+      });
     }
 
     // Ownership + plan-hierarchy checks run atomically inside activateStoreSubscription.

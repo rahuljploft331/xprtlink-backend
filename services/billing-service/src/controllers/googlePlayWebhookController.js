@@ -52,6 +52,45 @@ async function fetchPlaySubscription(purchaseToken) {
 }
 
 /**
+ * A plan switch issues a new purchase token (linkedPurchaseToken = the old one). If the app never verified the new
+ * token (crash, offline), move this account's live row onto it so the renewal is not dropped as unknown.
+ */
+async function followReplacedToken(db, purchaseToken) {
+  const live = await fetchPlaySubscription(purchaseToken);
+  const linked = live?.linkedPurchaseToken;
+  if (!linked) return null;
+  const prev = await db.expertSubscription.findFirst({
+    where: { store: "google", externalSubscriptionId: linked, status: { in: ["active", "grace_period", "on_hold"] } },
+    select: { id: true },
+  });
+  if (!prev) return null;
+  log.info({ subscriptionId: prev.id }, "[googlePlayWebhookController] Following replaced purchase token");
+  return db.expertSubscription.update({
+    where: { id: prev.id },
+    data: { externalSubscriptionId: purchaseToken },
+    include: { expert: true, plan: true },
+  });
+}
+
+/**
+ * The plan Google billed at renewal is the truth: it applies a downgrade that waited for the period end (and
+ * clears the pending plan). Unknown base plan → {} so a good planId is never replaced.
+ */
+async function planPatchFromPlay(db, subscription, purchase) {
+  const basePlanId = purchase?.lineItems?.[0]?.offerDetails?.basePlanId?.trim().toLowerCase();
+  if (!basePlanId) return {};
+  const plan = await db.subscriptionPlan.findFirst({ where: { code: basePlanId, isActive: true } });
+  if (!plan) {
+    log.warn({ basePlanId, currentPlan: subscription.plan?.code }, "[googlePlayWebhookController] Unknown base plan — keeping current plan");
+    return {};
+  }
+  if (plan.id !== subscription.planId) {
+    log.info({ from: subscription.plan?.code, to: plan.code }, "[googlePlayWebhookController] Plan changed at renewal");
+  }
+  return { planId: plan.id, pendingPlanId: null, pendingEffectiveAt: null };
+}
+
+/**
  * Revoke search eligibility for an expert only when they have no remaining
  * active, grace_period, or on_hold subscription (another store may be active).
  */
@@ -116,10 +155,11 @@ export const handleNotification = async (req, res, next) => {
     const notificationType = subscriptionNotification.notificationType;
 
     const db = getDb();
-    const subscription = await db.expertSubscription.findFirst({
+    let subscription = await db.expertSubscription.findFirst({
       where: { store: "google", externalSubscriptionId },
       include: { expert: true, plan: true },
     });
+    if (!subscription) subscription = await followReplacedToken(db, externalSubscriptionId);
 
     if (!subscription) {
       // Unknown token — still ACK so Pub/Sub doesn't retry indefinitely
@@ -173,9 +213,13 @@ export const handleNotification = async (req, res, next) => {
           );
         }
 
+        // Only a real billing (renewal / recovered payment) switches the plan. PURCHASED arrives the moment a
+        // downgrade is bought and RESTARTED mid-period: the paid plan stays until the period ends.
+        const billed = notificationType === RTDN.RENEWED || notificationType === RTDN.RECOVERED;
         await db.expertSubscription.update({
           where: { id: subscription.id },
           data: { lastVerifiedAt: new Date(),
+            ...(billed ? await planPatchFromPlay(db, subscription, purchase) : {}),
             status: "active",
             currentPeriodEnd: newPeriodEnd,
             cancelAtPeriodEnd: false,

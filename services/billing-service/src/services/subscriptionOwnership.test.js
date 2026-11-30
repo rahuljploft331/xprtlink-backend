@@ -12,7 +12,7 @@ vi.mock("./subscriptionStore.js", async (orig) => ({
   reconcileSubscription: async (_d, sub) => sub,
 }));
 
-const { activateStoreSubscription } = await import("./subscriptionOwnership.js");
+const { activateStoreSubscription, holdGoogleDowngrade } = await import("./subscriptionOwnership.js");
 const { checkPurchaseEligibility } = await import("./billingService.js");
 
 const PLANS = {
@@ -78,6 +78,43 @@ describe("activateStoreSubscription — pending downgrade", () => {
     expect(db.expertSubscription.rows[0].pendingPlanId).toBe(PLANS.core.id);
     await apple("core");
     expect(db.expertSubscription.rows[0]).toMatchObject({ planId: PLANS.core.id, pendingPlanId: null, pendingEffectiveAt: null });
+  });
+});
+
+describe("holdGoogleDowngrade — paid plan stays until the period ends", () => {
+  const hold = (plan, purchaseToken, linkedPurchaseToken = null, expertProfileId = "A") =>
+    holdGoogleDowngrade(db, { purchaseToken, linkedPurchaseToken, plan: PLANS[plan], expertProfileId, now });
+  const r0 = () => db.expertSubscription.rows[0];
+
+  it("a lower plan on a linked token keeps the paid plan, records the pending one and moves to the new token", async () => {
+    reload([row({ id: "g1", plan: "elite", expertProfileId: "A", externalSubscriptionId: "T1" })]);
+    expect(await hold("core", "T2", "T1")).toBeTruthy();
+    expect(r0()).toMatchObject({ planId: PLANS.elite.id, pendingPlanId: PLANS.core.id, pendingEffectiveAt: future, externalSubscriptionId: "T2" });
+  });
+
+  it("a replay of the downgrade token is idempotent; a new lower target keeps the original date", async () => {
+    const effective = new Date(now.getTime() + 5 * DAY);
+    reload([row({ id: "g1", plan: "elite", expertProfileId: "A", externalSubscriptionId: "T2", pendingPlanId: PLANS.professional.id, pendingEffectiveAt: effective })]);
+    await hold("professional", "T2", "T1");
+    expect(r0()).toMatchObject({ planId: PLANS.elite.id, pendingPlanId: PLANS.professional.id, pendingEffectiveAt: effective });
+    await hold("core", "T3", "T2");
+    expect(r0()).toMatchObject({ planId: PLANS.elite.id, pendingPlanId: PLANS.core.id, pendingEffectiveAt: effective, externalSubscriptionId: "T3" });
+  });
+
+  it("buying the current plan on a new token cancels the downgrade", async () => {
+    reload([row({ id: "g1", plan: "elite", expertProfileId: "A", externalSubscriptionId: "T2", pendingPlanId: PLANS.core.id, pendingEffectiveAt: future })]);
+    expect(await hold("elite", "T3", "T2")).toBeTruthy();
+    expect(r0()).toMatchObject({ planId: PLANS.elite.id, pendingPlanId: null, pendingEffectiveAt: null, externalSubscriptionId: "T3" });
+  });
+
+  it("upgrades, replays of the current plan, other accounts and lapsed periods fall through to normal activation", async () => {
+    reload([row({ id: "g1", plan: "professional", expertProfileId: "A", externalSubscriptionId: "T1" })]);
+    expect(await hold("elite", "T2", "T1")).toBeNull();
+    expect(await hold("professional", "T1")).toBeNull();
+    expect(await hold("core", "T2", "T1", "B")).toBeNull();
+    reload([row({ id: "g1", plan: "elite", expertProfileId: "A", externalSubscriptionId: "T2", pendingPlanId: PLANS.core.id, pendingEffectiveAt: past })]);
+    expect(await hold("core", "T2", "T1")).toBeNull();
+    expect(r0().planId).toBe(PLANS.elite.id);
   });
 });
 

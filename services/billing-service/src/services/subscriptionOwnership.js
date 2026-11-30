@@ -7,6 +7,7 @@ import {
   ENTITLED_STATUSES,
   PLAN_CHANGE,
   SUBSCRIPTION_ERROR,
+  comparePlans,
   evaluatePlanChange,
   hasActiveEntitlement,
 } from "./subscriptionRules.js";
@@ -217,5 +218,54 @@ export async function activateStoreSubscription(db, p) {
     });
 
     return Object.assign(subscription, { upgradedFrom, newlyActivated });
+  }, { timeout: 30_000, maxWait: 10_000 });
+}
+
+/**
+ * Google Play switches base plans at once: WITHOUT_PRORATION is the only non-charging mode between base plans of
+ * one subscription, and it issues a new token (linkedPurchaseToken = the old one). The expert has already paid for
+ * the higher plan this period, so when a verified purchase continues this account's live Google row and is a lower
+ * plan, keep the paid plan, move the row to the new token and record the lower plan as pending; the renewal
+ * notification applies it. The current plan on a new token means the expert cancelled the downgrade.
+ *
+ * Returns the updated row (with `plan` and `pendingPlan`), or null when normal activation should run instead.
+ */
+export async function holdGoogleDowngrade(db, { purchaseToken, linkedPurchaseToken = null, plan, expertProfileId, now = new Date() }) {
+  return db.$transaction(async (tx) => {
+    const lockKeys = [`sub-purchase:google:${purchaseToken}`, `sub-expert:${expertProfileId}`].sort();
+    for (const key of lockKeys) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+    }
+
+    const tokens = [purchaseToken, linkedPurchaseToken].filter(Boolean);
+    const row = await tx.expertSubscription.findFirst({
+      where: { store: "google", expertProfileId, externalSubscriptionId: { in: tokens }, status: { in: ENTITLED_STATUSES } },
+      include: { plan: true },
+    });
+    if (!row || !hasActiveEntitlement(row, now)) return null;
+    // The paid period is over, so the lower plan is what the expert pays for now: activate normally.
+    if (row.pendingEffectiveAt && now >= new Date(row.pendingEffectiveAt)) return null;
+
+    const newToken = row.externalSubscriptionId !== purchaseToken;
+    const relation = comparePlans(row.plan?.code, plan.code);
+    let data;
+    if (relation === PLAN_CHANGE.DOWNGRADE) {
+      data = { pendingPlanId: plan.id, pendingEffectiveAt: row.pendingEffectiveAt ?? row.currentPeriodEnd };
+    } else if (relation === PLAN_CHANGE.SAME && newToken) {
+      data = { pendingPlanId: null, pendingEffectiveAt: null };
+    } else {
+      return null; // upgrade, unknown plan, or a replay of the current plan
+    }
+
+    if (newToken) {
+      const clash = await tx.expertSubscription.findFirst({ where: { store: "google", externalSubscriptionId: purchaseToken } });
+      if (clash && clash.id !== row.id) return null;
+      data.externalSubscriptionId = purchaseToken;
+    }
+    return tx.expertSubscription.update({
+      where: { id: row.id },
+      data: { ...data, lastVerifiedAt: now },
+      include: { plan: true, pendingPlan: true },
+    });
   }, { timeout: 30_000, maxWait: 10_000 });
 }
