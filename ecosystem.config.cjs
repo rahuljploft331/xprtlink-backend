@@ -1,4 +1,6 @@
-require("dotenv").config();
+// Pass every .env key so `pm2 start/restart --update-env` applies .env edits on deploy;
+// otherwise apps keep the env PM2 captured when they were first registered.
+const dotenvParsed = require("dotenv").config().parsed || {};
 
 const portMap = {
   "api-gateway": Number(process.env.API_GATEWAY_PORT || 4000),
@@ -14,6 +16,7 @@ const portMap = {
 };
 
 const baseEnv = {
+  ...dotenvParsed,
   NODE_ENV: process.env.NODE_ENV || "development",
   JWT_SECRET: process.env.JWT_SECRET,
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || "7d",
@@ -21,8 +24,7 @@ const baseEnv = {
   CORS_ORIGIN: process.env.CORS_ORIGIN || "*",
   LOG_LEVEL: process.env.LOG_LEVEL || "info",
   NODE_OPTIONS: process.env.NODE_OPTIONS || "--dns-result-order=ipv4first",
-  // Call transcription (ZEGO Cloud ASR). This file passes env to services as an allowlist,
-  // so a key missing here never reaches the process even when it is set in .env.
+  // Call transcription (ZEGO Cloud ASR).
   ZEGO_ASR_ENABLED: process.env.ZEGO_ASR_ENABLED,
   ZEGO_ASR_API_URL: process.env.ZEGO_ASR_API_URL,
   ZEGO_ASR_VENDOR: process.env.ZEGO_ASR_VENDOR,
