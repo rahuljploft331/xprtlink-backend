@@ -1040,14 +1040,14 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"completionToken\": \"not-a-real-token\",\n  \"phone\": \"{{runPhone}}\",\n  \"termsAccepted\": true\n}"
+              "raw": "{\n  \"completionToken\": \"not-a-real-token\",\n  \"phone\": \"{{runPhone}}\",\n  \"firstName\": \"Jared\",\n  \"lastName\": \"Luebbert\",\n  \"termsAccepted\": true\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/auth/social/complete",
               "host": ["{{base_url}}"],
               "path": ["api", "v1", "auth", "social", "complete"]
             },
-            "description": "Complete social signup by providing phone. Sends OTP; verify with POST /auth/otp/verify { purpose: verify_phone }.\n\n_This example is a negative test: an invalid completionToken returns 400._"
+            "description": "Complete social signup by providing phone. Optional `firstName`/`lastName` replace the provider's name (e.g. a business Google account). Sends OTP; verify with POST /auth/otp/verify { purpose: verify_phone }.\n\n_This example is a negative test: an invalid completionToken returns 400._"
           }
         },
         {

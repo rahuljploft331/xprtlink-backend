@@ -166,6 +166,9 @@ export const socialLoginRequestSchema = z.object({
 export const socialCompleteRequestSchema = z.object({
   completionToken: z.string().min(1),
   phone: e164PhoneSchema,
+  // The name the expert/customer confirmed; overrides the provider's (e.g. a business Google account).
+  firstName: z.string().trim().min(1).max(100).optional(),
+  lastName: z.string().trim().min(1).max(100).optional(),
   termsAccepted: z.literal(true, {
     errorMap: () => ({ message: "You must accept the Terms of Service and Privacy Policy" }),
   }),

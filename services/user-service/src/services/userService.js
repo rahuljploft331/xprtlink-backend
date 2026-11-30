@@ -1180,7 +1180,9 @@ export async function socialComplete(body) {
     throw badRequest("profileCompletionSessionExpired", "COMPLETION_EXPIRED");
   }
 
-  const { sub: userId, role, firstName, lastName } = decoded;
+  const { sub: userId, role } = decoded;
+  const firstName = body.firstName ?? decoded.firstName;
+  const lastName = body.lastName ?? decoded.lastName;
   const db = getDb();
 
   const user = await db.user.findUnique({ where: { id: userId } });
