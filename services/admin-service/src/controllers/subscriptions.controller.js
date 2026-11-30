@@ -67,6 +67,7 @@ export async function getById(req, res, next) {
           },
         },
         plan: true,
+        pendingPlan: { select: { code: true, name: true } },
       },
     });
     if (!s) return res.status(404).json({ success: false, message: getMessage("notFound"), code: "NOT_FOUND" });

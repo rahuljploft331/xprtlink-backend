@@ -61,3 +61,20 @@ describe("getMySubscription — pending (scheduled) plan change", () => {
     expect(r.pendingPlanChange).toBeNull();
   });
 });
+
+describe("getMySubscription — in-app (Apple/Google) pending downgrade", () => {
+  it("is always returned from the row, without ?pending=1 and without a Stripe call", async () => {
+    for (const store of ["apple", "google"]) {
+      db.expertSubscription.findFirst.mockResolvedValue(sub({ store, externalSubscriptionId: "x", pendingPlanId: core.id, pendingPlan: core, pendingEffectiveAt: when }));
+      const r = await getMySubscription(auth);
+      expect(r.plan.code).toBe("professional");
+      expect(r.pendingPlanChange).toEqual({ planCode: "core", planName: "Core", effectiveAt: when.toISOString() });
+    }
+    expect(scheduled).not.toHaveBeenCalled();
+  });
+
+  it("is null when nothing waits", async () => {
+    db.expertSubscription.findFirst.mockResolvedValue(sub({ store: "google", externalSubscriptionId: "x" }));
+    expect((await getMySubscription(auth)).pendingPlanChange).toBeNull();
+  });
+});

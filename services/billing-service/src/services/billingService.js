@@ -2260,7 +2260,7 @@ export async function getMySubscription(auth, { includePending = false } = {}) {
       expertProfileId: auth.expertProfileId,
       status: { in: ["active", "grace_period", "on_hold"] },
     },
-    include: { plan: true },
+    include: { plan: true, pendingPlan: true },
     orderBy: { createdAt: "desc" },
   });
 
@@ -2276,9 +2276,10 @@ export async function getMySubscription(auth, { includePending = false } = {}) {
 
   const current = await reconcileSubscription(db, subscription);
 
-  // A downgrade made in the Stripe portal waits for the end of the paid period; show it as pending so the expert can
-  // see it was scheduled. Opt-in (?pending=1): it costs a Stripe call, and only the website needs it.
-  let pendingPlanChange = null;
+  // A downgrade waits for the end of the paid period; show it as pending so the expert can see it was scheduled.
+  // In-app (Apple/Google) downgrades are stored on the row, so they are always returned. Stripe's live in the
+  // Stripe schedule: opt-in (?pending=1), since it costs a Stripe call and only the website needs it.
+  let pendingPlanChange = IN_APP_STORES.includes(current.store) ? toPendingPlanChange(subscription) : null;
   if (includePending && current.store === "stripe" && current.externalSubscriptionId) {
     try {
       const change = await stripeSvc.getScheduledPriceChange(current.externalSubscriptionId);
@@ -2292,7 +2293,7 @@ export async function getMySubscription(auth, { includePending = false } = {}) {
   return {
     ...toExpertSubscriptionDto(current, current.plan),
     subscriptionManagementUrl: getManagementUrl(current.store),
-    ...(includePending ? { pendingPlanChange } : {}),
+    ...(includePending || IN_APP_STORES.includes(current.store) ? { pendingPlanChange } : {}),
   };
 }
 
