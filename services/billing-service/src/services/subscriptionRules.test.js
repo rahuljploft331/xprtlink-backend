@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { comparePlans, evaluatePlanChange, hasActiveEntitlement, PLAN_CHANGE } from "./subscriptionRules.js";
+import { comparePlans, evaluatePlanChange, hasActiveEntitlement, PLAN_CHANGE, supportsInAppDowngrade } from "./subscriptionRules.js";
 
 describe("plan hierarchy", () => {
   it.each([
@@ -47,5 +47,16 @@ describe("hasActiveEntitlement", () => {
   });
   it("grace period extends entitlement to gracePeriodEnd", () => {
     expect(hasActiveEntitlement({ status: "grace_period", currentPeriodEnd: past, gracePeriodEnd: future })).toBe(true);
+  });
+});
+
+describe("supportsInAppDowngrade", () => {
+  it("reads the capability from X-Client-Capabilities (any case, comma or space separated)", () => {
+    expect(supportsInAppDowngrade({ "x-client-capabilities": "subscription_downgrade" })).toBe(true);
+    expect(supportsInAppDowngrade({ "x-client-capabilities": "foo, Subscription_Downgrade bar" })).toBe(true);
+  });
+  it("older builds (no header or other values) do not get downgrades", () => {
+    expect(supportsInAppDowngrade({})).toBe(false);
+    expect(supportsInAppDowngrade({ "x-client-capabilities": "subscription_downgrade_v0" })).toBe(false);
   });
 });

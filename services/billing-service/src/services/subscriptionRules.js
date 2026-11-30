@@ -20,6 +20,7 @@ export const PLAN_CHANGE = Object.freeze({
 
 export const SUBSCRIPTION_ERROR = Object.freeze({
   DOWNGRADE_BLOCKED: "SUBSCRIPTION_DOWNGRADE_BLOCKED",
+  DOWNGRADE_SCHEDULED: "SUBSCRIPTION_DOWNGRADE_ALREADY_SCHEDULED",
   ALREADY_ACTIVE: "SUBSCRIPTION_ALREADY_ACTIVE",
   // The account has a live website (Stripe) subscription: it is changed/cancelled on the website, never by an in-app purchase.
   MANAGED_ON_WEB: "SUBSCRIPTION_MANAGED_ON_WEB",
@@ -27,6 +28,17 @@ export const SUBSCRIPTION_ERROR = Object.freeze({
   ALREADY_LINKED: "SUBSCRIPTION_ALREADY_LINKED",
   STORE_VERIFICATION_FAILED: "STORE_VERIFICATION_FAILED",
 });
+
+/** Stores where a downgrade is bought in the app and waits for the paid period to end. */
+export const IN_APP_STORES = ["apple", "google"];
+
+/**
+ * True when the app build can run an in-app downgrade (sends `X-Client-Capabilities: subscription_downgrade`).
+ * Older builds would buy a lower plan without the store replacement step, so they keep seeing downgrades blocked.
+ */
+export function supportsInAppDowngrade(headers = {}) {
+  return String(headers["x-client-capabilities"] ?? "").toLowerCase().split(/[\s,]+/).includes("subscription_downgrade");
+}
 
 /** 1-based tier of a plan code, or null when the code is not in the hierarchy. */
 export function planTier(code) {

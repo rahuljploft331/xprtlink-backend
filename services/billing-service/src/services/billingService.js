@@ -28,7 +28,7 @@ import { buildConsultationInvoiceEmail } from "@xprtlink/shared/lib/consultation
 import { PAYOUT_SCHEDULE_DEFAULT_DAYS } from "@xprtlink/shared/contracts/settings.schema.js";
 import { getMessage } from "@xprtlink/shared/utils/messages.js";
 import { fetchAppleState, fetchGoogleState, getManagementUrl, getWebManagementUrl, isStoreManaged, reconcileSubscription } from "./subscriptionStore.js";
-import { ENTITLED_STATUSES, PLAN_CHANGE, SUBSCRIPTION_ERROR, comparePlans, evaluatePlanChange, hasActiveEntitlement } from "./subscriptionRules.js";
+import { ENTITLED_STATUSES, IN_APP_STORES, PLAN_CHANGE, SUBSCRIPTION_ERROR, comparePlans, evaluatePlanChange, hasActiveEntitlement } from "./subscriptionRules.js";
 import { logSubscriptionEvent } from "./subscriptionLog.js";
 import { buildPortalProducts } from "./portalProducts.js";
 import { findForeignOwner, managedOnWebError, ownedByAnotherAccountError, ownerHasLiveEntitlement, transferAllowed } from "./subscriptionOwnership.js";
@@ -1974,7 +1974,13 @@ export async function getConsultationCharge(consultationId) {
   });
 }
 
-export async function listSubscriptionPlans(auth) {
+/** The in-app downgrade waiting for the paid period to end, or null. Needs the row loaded with `pendingPlan`. */
+function toPendingPlanChange(sub) {
+  if (!sub?.pendingPlan || !sub.pendingEffectiveAt) return null;
+  return { planCode: sub.pendingPlan.code, planName: sub.pendingPlan.name, effectiveAt: toIso(sub.pendingEffectiveAt) };
+}
+
+export async function listSubscriptionPlans(auth, { supportsDowngrade = false } = {}) {
   const db = getDb();
   const plans = await db.subscriptionPlan.findMany({
     where: { isActive: true },
@@ -1989,7 +1995,7 @@ export async function listSubscriptionPlans(auth) {
         status: { in: ["active", "grace_period", "on_hold"] },
         currentPeriodEnd: { gt: new Date() },
       },
-      include: { plan: true },
+      include: { plan: true, pendingPlan: true },
       orderBy: { createdAt: "desc" },
     });
   }
@@ -1997,9 +2003,23 @@ export async function listSubscriptionPlans(auth) {
   // Determine top-level eligibility once so every plan can reference it
   const hasActiveEntitlement = Boolean(activeSub);
   const activeSubPlanCode = activeSub?.plan?.code ?? null;
-  const anyPlanPurchasable = plans.some((p) => comparePlans(activeSubPlanCode, p.code) === PLAN_CHANGE.UPGRADE);
   const activeStore = activeSub?.store ?? null;
   const activePlanId = activeSub?.planId ?? null;
+  // In-app downgrades wait for the paid period to end; only builds that send the capability header get them.
+  const canDowngrade = supportsDowngrade && IN_APP_STORES.includes(activeStore);
+  const pendingPlanId = activeSub?.pendingPlanId ?? null;
+  const pendingPlanChange = toPendingPlanChange(activeSub);
+  const actionFor = (plan) => {
+    const change = activeSub ? comparePlans(activeSubPlanCode, plan.code) : PLAN_CHANGE.NEW;
+    if (change === PLAN_CHANGE.SAME) return canDowngrade && pendingPlanId ? "keep_current" : "current";
+    if (change === PLAN_CHANGE.DOWNGRADE) {
+      if (!canDowngrade) return "downgrade_blocked";
+      return plan.id === pendingPlanId ? "scheduled" : "downgrade";
+    }
+    return change === PLAN_CHANGE.UPGRADE ? "upgrade" : "purchase";
+  };
+  const BUYABLE = ["upgrade", "purchase", "downgrade", "keep_current"];
+  const anyPlanPurchasable = plans.some((p) => BUYABLE.includes(actionFor(p)));
 
   return plans.map((plan) => {
     const dto = toSubscriptionPlanDto(plan);
@@ -2012,9 +2032,9 @@ export async function listSubscriptionPlans(auth) {
 
     // Eligibility signal — Flutter uses this to disable/hide purchase buttons
     // and display the correct locked-state alert before the user even taps.
-    const change = activeSub ? comparePlans(activeSubPlanCode, plan.code) : PLAN_CHANGE.NEW;
-    dto.planChangeAction = change === PLAN_CHANGE.SAME ? "current" : change === PLAN_CHANGE.DOWNGRADE ? "downgrade_blocked" : change === PLAN_CHANGE.UPGRADE ? "upgrade" : "purchase";
-    dto.planPurchaseEligible = change !== PLAN_CHANGE.SAME && change !== PLAN_CHANGE.DOWNGRADE;
+    dto.planChangeAction = actionFor(plan);
+    dto.planPurchaseEligible = BUYABLE.includes(dto.planChangeAction);
+    dto.pendingPlanChange = pendingPlanChange;
     // Screen-level flag (identical on every plan): true when anything can still be bought.
     dto.purchaseEligible = !hasActiveEntitlement || anyPlanPurchasable;
     dto.activeSubscriptionStore = activeStore;   // null when no active subscription
@@ -2048,7 +2068,7 @@ export async function listSubscriptionPlans(auth) {
 export async function checkPurchaseEligibility(auth, input = {}) {
   const db = getDb();
   const now = new Date();
-  const { planCode = null, store = null, purchaseToken = null, originalTransactionId = null } = input;
+  const { planCode = null, store = null, purchaseToken = null, originalTransactionId = null, supportsDowngrade = false } = input;
 
   // 1. Ownership: does the store purchase the device holds belong to someone else?
   //    Server-side lookup only — never trusts local/cached state or device IDs.
@@ -2107,7 +2127,7 @@ export async function checkPurchaseEligibility(auth, input = {}) {
       status: { in: ENTITLED_STATUSES },
       currentPeriodEnd: { gt: now },
     },
-    include: { plan: true },
+    include: { plan: true, pendingPlan: true },
     orderBy: { createdAt: "desc" },
   });
   const activeSub = candidates[0] ?? null;
@@ -2124,6 +2144,7 @@ export async function checkPurchaseEligibility(auth, input = {}) {
     currentPeriodEnd: toIso(activeSub.currentPeriodEnd),
     cancelAtPeriodEnd: activeSub.cancelAtPeriodEnd,
     managementUrl: getManagementUrl(activeSub.store),
+    pendingPlanChange: toPendingPlanChange(activeSub),
   };
 
   // Website (Stripe) subscribers change plan / cancel on the website: no in-app purchase, upgrade or restore.
@@ -2135,6 +2156,27 @@ export async function checkPurchaseEligibility(auth, input = {}) {
   // Legacy callers (no planCode): any live subscription still blocks, as before.
   if (!planCode) {
     return { eligible: false, code: "ACTIVE_SUBSCRIPTION", reason: "ACTIVE_SUBSCRIPTION", activeSubscription };
+  }
+
+  // In-app downgrade (capable builds only): the lower plan starts when the paid period ends. Google needs the
+  // current token and WITHOUT_PRORATION (the only non-charging mode between base plans of one subscription).
+  if (supportsDowngrade && IN_APP_STORES.includes(activeSub.store)) {
+    const relation = comparePlans(activeSub.plan.code, planCode);
+    const google = activeSub.store === "google"
+      ? { oldPurchaseToken: activeSub.externalSubscriptionId, replacementMode: "WITHOUT_PRORATION" }
+      : {};
+    const change = { store: activeSub.store, fromPlanCode: activeSub.plan.code, toPlanCode: String(planCode).toLowerCase(), ...google };
+    if (relation === PLAN_CHANGE.DOWNGRADE) {
+      if (activeSub.pendingPlan?.code === change.toPlanCode) {
+        const code = SUBSCRIPTION_ERROR.DOWNGRADE_SCHEDULED;
+        return { eligible: false, code, reason: code, message: getMessage("subscriptionDowngradeAlreadyScheduled"), activeSubscription };
+      }
+      return { eligible: true, code: null, reason: null, action: "downgrade", activeSubscription, downgrade: { ...change, effectiveAt: toIso(activeSub.currentPeriodEnd) } };
+    }
+    // Buying the current plan again while a downgrade waits cancels the downgrade.
+    if (relation === PLAN_CHANGE.SAME && activeSub.pendingPlanId) {
+      return { eligible: true, code: null, reason: null, action: "keep_current", activeSubscription, keepCurrent: change };
+    }
   }
 
   const verdict = evaluatePlanChange(activeSub.plan.code, planCode);

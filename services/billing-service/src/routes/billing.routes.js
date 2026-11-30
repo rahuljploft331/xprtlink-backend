@@ -20,6 +20,7 @@ import * as googlePlayWebhookController from "../controllers/googlePlayWebhookCo
 import { getMessage } from "@xprtlink/shared/utils/messages.js";
 import { badRequest, forbidden } from "@xprtlink/shared/utils/errors.js";
 import { isWebsitePlansEnabled } from "@xprtlink/shared/lib/websitePlans.js";
+import { supportsInAppDowngrade } from "../services/subscriptionRules.js";
 
 const router = Router();
 
@@ -469,7 +470,7 @@ router.get(
   "/subscriptions/plans",
   requireRole("expert"),
   asyncHandler(async (req, res) => {
-    const data = await svc.listSubscriptionPlans(req.auth);
+    const data = await svc.listSubscriptionPlans(req.auth, { supportsDowngrade: supportsInAppDowngrade(req.headers) });
     return ResponseFormatter.success(res, { message: getMessage("subscriptionPlans"), data });
   })
 );
@@ -575,7 +576,7 @@ router.get(
   "/subscriptions/eligibility",
   requireRole("expert"),
   asyncHandler(async (req, res) => {
-    const data = await svc.checkPurchaseEligibility(req.auth, { planCode: req.query.planCode ?? null });
+    const data = await svc.checkPurchaseEligibility(req.auth, { planCode: req.query.planCode ?? null, supportsDowngrade: supportsInAppDowngrade(req.headers) });
     return ResponseFormatter.success(res, { message: getMessage("subscriptionEligibility"), data });
   })
 );
@@ -598,6 +599,7 @@ router.post(
       store: store ?? null,
       purchaseToken: str(purchaseToken),
       originalTransactionId: str(originalTransactionId),
+      supportsDowngrade: supportsInAppDowngrade(req.headers),
     });
     return ResponseFormatter.success(res, { message: getMessage("subscriptionEligibility"), data });
   })

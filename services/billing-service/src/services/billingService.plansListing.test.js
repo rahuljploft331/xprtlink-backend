@@ -40,6 +40,32 @@ describe("listSubscriptionPlans — where the subscription is managed", () => {
     expect(byCode(list, "core")).toMatchObject({ planChangeAction: "downgrade_blocked", planPurchaseEligible: false });
   });
 
+  it("downgrade-capable app (Google/Apple): lower plans become 'downgrade' and purchasable", async () => {
+    for (const store of ["google", "apple"]) {
+      db.expertSubscription.findFirst.mockResolvedValue(sub(store, "professional"));
+      const list = await listSubscriptionPlans(auth, { supportsDowngrade: true });
+      expect(byCode(list, "core")).toMatchObject({ planChangeAction: "downgrade", planPurchaseEligible: true, pendingPlanChange: null });
+      expect(byCode(list, "professional")).toMatchObject({ planChangeAction: "current", planPurchaseEligible: false });
+      expect(byCode(list, "elite")).toMatchObject({ planChangeAction: "upgrade", planPurchaseEligible: true });
+    }
+  });
+
+  it("downgrade pending: target is 'scheduled', current is 'keep_current', and every card carries pendingPlanChange", async () => {
+    const effectiveAt = new Date("2026-12-30T00:00:00Z");
+    db.expertSubscription.findFirst.mockResolvedValue({ ...sub("google", "elite"), pendingPlanId: "p2", pendingPlan: PLANS[1], pendingEffectiveAt: effectiveAt });
+    const list = await listSubscriptionPlans(auth, { supportsDowngrade: true });
+    expect(byCode(list, "professional")).toMatchObject({ planChangeAction: "scheduled", planPurchaseEligible: false });
+    expect(byCode(list, "elite")).toMatchObject({ planChangeAction: "keep_current", planPurchaseEligible: true });
+    expect(byCode(list, "core")).toMatchObject({ planChangeAction: "downgrade", planPurchaseEligible: true });
+    for (const p of list) expect(p.pendingPlanChange).toEqual({ planCode: "professional", planName: "professional", effectiveAt: effectiveAt.toISOString() });
+  });
+
+  it("Stripe subscriber is unaffected by the downgrade capability", async () => {
+    db.expertSubscription.findFirst.mockResolvedValue(sub("stripe", "elite"));
+    const list = await listSubscriptionPlans(auth, { supportsDowngrade: true });
+    expect(byCode(list, "core")).toMatchObject({ planChangeAction: "manage_on_web", planPurchaseEligible: false });
+  });
+
   it("no subscription: everything is purchasable and restore is allowed", async () => {
     const list = await listSubscriptionPlans(auth);
     for (const p of list) expect(p).toMatchObject({ planChangeAction: "purchase", planPurchaseEligible: true, purchaseEligible: true, managedOnWeb: false, restoreEligible: true });

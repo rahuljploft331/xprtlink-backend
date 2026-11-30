@@ -36,7 +36,8 @@ function makeDb(rows = []) {
       if (v && typeof v === "object" && "gt" in v) return new Date(r[k]) > v.gt;
       return r[k] === v;
     });
-  const withPlan = (r, inc) => (inc?.plan ? { ...r, plan: Object.values(PLANS).find((p) => p.id === r.planId) } : { ...r });
+  const planById = (id) => Object.values(PLANS).find((p) => p.id === id) ?? null;
+  const withPlan = (r, inc) => ({ ...r, ...(inc?.plan ? { plan: planById(r.planId) } : {}), ...(inc?.pendingPlan ? { pendingPlan: planById(r.pendingPlanId) } : {}) });
   const sub = {
     rows,
     findFirst: async ({ where, include }) => { const r = rows.find((x) => match(x, where)); return r ? withPlan(r, include) : null; },
@@ -294,6 +295,33 @@ describe("checkPurchaseEligibility", () => {
     expect(up).toMatchObject({ eligible: true, action: "upgrade", upgrade: { store: "google", oldPurchaseToken: "tok-b", toPlanCode: "elite" } });
     expect(await checkPurchaseEligibility(auth, { planCode: "core" })).toMatchObject({ eligible: false, code: "SUBSCRIPTION_DOWNGRADE_BLOCKED" });
     expect(await checkPurchaseEligibility(auth, { planCode: "professional" })).toMatchObject({ eligible: false, code: "SUBSCRIPTION_ALREADY_ACTIVE" });
+  });
+
+  it("downgrade-capable app: Google downgrade waits for the period end and carries the replacement token", async () => {
+    reload([row({ id: "b1", plan: "elite", expertProfileId: "B", externalSubscriptionId: "tok-b" })]);
+    const r = await checkPurchaseEligibility(auth, { planCode: "core", supportsDowngrade: true });
+    expect(r).toMatchObject({
+      eligible: true, action: "downgrade",
+      downgrade: { store: "google", fromPlanCode: "elite", toPlanCode: "core", oldPurchaseToken: "tok-b", replacementMode: "WITHOUT_PRORATION", effectiveAt: future.toISOString() },
+    });
+  });
+
+  it("downgrade-capable app: Apple downgrade has no token; same plan still blocked without a pending change", async () => {
+    reload([row({ id: "b1", store: "apple", plan: "professional", expertProfileId: "B", externalSubscriptionId: "otid" })]);
+    const r = await checkPurchaseEligibility(auth, { planCode: "core", supportsDowngrade: true });
+    expect(r).toMatchObject({ eligible: true, action: "downgrade", downgrade: { store: "apple", toPlanCode: "core" } });
+    expect(r.downgrade.oldPurchaseToken).toBeUndefined();
+    expect(await checkPurchaseEligibility(auth, { planCode: "professional", supportsDowngrade: true })).toMatchObject({ eligible: false, code: "SUBSCRIPTION_ALREADY_ACTIVE" });
+  });
+
+  it("with a downgrade pending: same target is refused, current plan becomes keep_current, another lower plan is allowed", async () => {
+    reload([row({ id: "b1", plan: "elite", expertProfileId: "B", externalSubscriptionId: "tok-b", pendingPlanId: PLANS.professional.id, pendingEffectiveAt: future })]);
+    const opts = { supportsDowngrade: true };
+    expect(await checkPurchaseEligibility(auth, { planCode: "professional", ...opts })).toMatchObject({ eligible: false, code: "SUBSCRIPTION_DOWNGRADE_ALREADY_SCHEDULED" });
+    const keep = await checkPurchaseEligibility(auth, { planCode: "elite", ...opts });
+    expect(keep).toMatchObject({ eligible: true, action: "keep_current", keepCurrent: { toPlanCode: "elite", oldPurchaseToken: "tok-b", replacementMode: "WITHOUT_PRORATION" } });
+    expect(keep.activeSubscription.pendingPlanChange).toEqual({ planCode: "professional", planName: "Professional", effectiveAt: future.toISOString() });
+    expect(await checkPurchaseEligibility(auth, { planCode: "core", ...opts })).toMatchObject({ eligible: true, action: "downgrade" });
   });
 
   it("legacy callers without planCode keep the old ACTIVE_SUBSCRIPTION block", async () => {
