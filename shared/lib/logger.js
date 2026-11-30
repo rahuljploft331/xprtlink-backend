@@ -40,7 +40,8 @@ const resolvedLogDir = process.env.LOG_DIR ? resolve(process.env.LOG_DIR) : LOG_
 const SERVICE_NAME = process.env.SERVICE_NAME || "backend";
 const NODE_ENV = process.env.NODE_ENV || "development";
 const LOG_LEVEL = process.env.LOG_LEVEL || (NODE_ENV === "production" ? "info" : "debug");
-const IS_PROD = NODE_ENV === "production";
+// LOG_FORMAT=json gives production-style logs on servers that keep NODE_ENV=development (sandbox IAP).
+const IS_PROD = NODE_ENV === "production" || process.env.LOG_FORMAT === "json";
 
 // A discrete level number pino uses to tag audit records so we can route them
 // to their own file and still see them in the main stream. Named distinctly
