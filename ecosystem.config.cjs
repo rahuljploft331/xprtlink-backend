@@ -128,7 +128,7 @@ module.exports = {
       log_date_format: "YYYY-MM-DD HH:mm:ss Z",
       merge_logs: true,
       autorestart: true,
-      watch: baseEnv.NODE_ENV === "development",
+      watch: false, // deploys restart explicitly; PM2 watch restarted prod on every git pull / stray file
       max_memory_restart: "500M",
     })),
     ...cronJobs.map((job) => ({
