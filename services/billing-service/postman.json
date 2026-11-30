@@ -542,6 +542,12 @@
               {
                 "key": "Authorization",
                 "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "X-Client-Capabilities",
+                "value": "subscription_downgrade",
+                "type": "text",
+                "description": "App builds that can run an in-app downgrade send this. Without it, lower plans stay downgrade_blocked. With it, Apple/Google subscribers get planChangeAction downgrade | scheduled | keep_current, and every card carries pendingPlanChange."
               }
             ],
             "url": {
@@ -618,7 +624,7 @@
                 "me"
               ]
             },
-            "description": "Current subscription of the expert. Includes `platform` (ios|android|web), `store`, `status`, `autoRenewEnabled`, `cancelAtPeriodEnd`, `currentPeriodEnd`, `lastVerifiedAt` and, for Apple/Google, `subscriptionManagementUrl`. For store subscriptions the backend re-checks the store (App Store Server API / Play Developer API) if the last verification is older than 5 minutes. Poll this after the user returns from the store page."
+            "description": "Current subscription of the expert. Includes `platform` (ios|android|web), `store`, `status`, `autoRenewEnabled`, `cancelAtPeriodEnd`, `currentPeriodEnd`, `lastVerifiedAt` and, for Apple/Google, `subscriptionManagementUrl`. For store subscriptions the backend re-checks the store (App Store Server API / Play Developer API) if the last verification is older than 5 minutes. Poll this after the user returns from the store page.\n\nApple/Google subscribers always get pendingPlanChange ({planCode, planName, effectiveAt} or null): a downgrade that waits for the paid period to end. Stripe subscribers get it only with ?pending=1."
           }
         },
         {
