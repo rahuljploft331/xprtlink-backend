@@ -134,7 +134,8 @@ export const verifyPurchase = async (req, res, next) => {
       ? await cancelSupersededSubscriptions(crossStoreRows)
       : [];
 
-    logSubscriptionEvent("SUBSCRIBED", { store: "google", plan: subscription.plan?.code, expertProfileId: req.auth.expertProfileId, note: "Purchase verified and activated" });
+    // Store replays and renewals re-verify a purchase that is already live; don't log those as new subscriptions.
+    logSubscriptionEvent(subscription.newlyActivated ? "SUBSCRIBED" : "REVERIFIED", { store: "google", plan: subscription.plan?.code, expertProfileId: req.auth.expertProfileId, note: subscription.newlyActivated ? "Purchase verified and activated" : "Already active; no change" });
 
     // Notify expert — only on a real activation, not a re-verify of an already-live purchase.
     if (subscription.newlyActivated) try {
