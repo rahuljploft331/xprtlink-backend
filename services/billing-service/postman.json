@@ -567,6 +567,37 @@
           }
         },
         {
+          "name": "List Public Plans (website, no auth)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Client-Capabilities",
+                "value": "subscription_downgrade",
+                "type": "text",
+                "description": "App builds that can run an in-app downgrade send this. Without it, lower plans stay downgrade_blocked. With it, Apple/Google subscribers get planChangeAction downgrade | scheduled | keep_current, and every card carries pendingPlanChange."
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/billing/plans/public",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "billing",
+                "plans",
+                "public"
+              ]
+            },
+            "description": "Public. Active plans for the marketing website: code, name, tagline, webPriceMonthly, webTrialDays, currency, isMostPopular, keyFeatures.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
           "id": "57225879-55555555-0000-4000-8000-000000000003",
           "name": "Subscribe to Plan",
           "request": {

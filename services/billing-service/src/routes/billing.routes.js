@@ -317,7 +317,17 @@ router.post(
   })
 );
 
-
+/**
+ * GET /api/v1/billing/plans/public
+ * Unauthenticated — marketing website plan cards (name, web price, features).
+ */
+router.get(
+  "/plans/public",
+  asyncHandler(async (_req, res) => {
+    const data = await svc.listPublicPlans();
+    return ResponseFormatter.success(res, { message: getMessage("subscriptionPlans"), data });
+  })
+);
 
 router.use(authenticate);
 

@@ -1980,6 +1980,18 @@ function toPendingPlanChange(sub) {
   return { planCode: sub.pendingPlan.code, planName: sub.pendingPlan.name, effectiveAt: toIso(sub.pendingEffectiveAt) };
 }
 
+/** Active plans for the public website: display fields only, website (Stripe) price. */
+export async function listPublicPlans() {
+  const plans = await getDb().subscriptionPlan.findMany({
+    where: { isActive: true },
+    orderBy: { priceMonthlyCents: "asc" },
+  });
+  return plans.map((plan) => {
+    const { code, name, tagline, webPriceMonthly, webTrialDays, currency, isMostPopular, keyFeatures } = toSubscriptionPlanDto(plan);
+    return { code, name, tagline, webPriceMonthly, webTrialDays, currency, isMostPopular, keyFeatures };
+  });
+}
+
 export async function listSubscriptionPlans(auth, { supportsDowngrade = false } = {}) {
   const db = getDb();
   const plans = await db.subscriptionPlan.findMany({
