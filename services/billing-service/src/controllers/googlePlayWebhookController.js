@@ -86,6 +86,8 @@ async function planPatchFromPlay(db, subscription, purchase) {
   }
   if (plan.id !== subscription.planId) {
     log.info({ from: subscription.plan?.code, to: plan.code }, "[googlePlayWebhookController] Plan changed at renewal");
+    // The RENEWED line above is logged before the switch, so record the plan the renewal moved to.
+    logSubscriptionEvent("PLAN_CHANGED", { store: "google", plan: plan.code, expertProfileId: subscription.expertProfileId, note: `Switched from ${subscription.plan?.code} at renewal` });
   }
   return { planId: plan.id, pendingPlanId: null, pendingEffectiveAt: null };
 }

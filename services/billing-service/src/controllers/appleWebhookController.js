@@ -135,7 +135,8 @@ export const handleNotification = async (req, res, next) => {
           REVOKE: ["REVOKED", "Apple revoked access"],
           DID_FAIL_TO_RENEW: ["PAYMENT_FAILED", "Renewal payment failed"],
         }[notificationType];
-        if (note) logSubscriptionEvent(note[0], { store: "apple", plan: planCode, expertProfileId: subscription.expertProfileId, note: `${note[1]} (Apple: ${notificationType}${subtype ? "/" + subtype : ""})` });
+        // Name the product Apple billed: a downgrade lands on DID_RENEW with the new, cheaper productId.
+        if (note) logSubscriptionEvent(note[0], { store: "apple", plan: transactionInfo?.productId || planCode, expertProfileId: subscription.expertProfileId, note: `${note[1]} (Apple: ${notificationType}${subtype ? "/" + subtype : ""})` });
         if (notificationType === "DID_CHANGE_RENEWAL_STATUS") {
           logSubscriptionEvent(subtype === "AUTO_RENEW_DISABLED" ? "CANCELLED" : "RESUMED", {
             store: "apple", plan: planCode, expertProfileId: subscription.expertProfileId,
