@@ -7,6 +7,7 @@
  * authenticated internal call, log the result, and exit.
  */
 import { internalPost } from "./internalFetch.js";
+import { loadSecret } from "../config/secrets.js";
 
 const HEALTH_WAIT_MS = Number(process.env.CRON_HEALTH_WAIT_MS || 60_000);
 const HEALTH_POLL_MS = 2_000;
@@ -27,6 +28,7 @@ async function waitForHealth(serviceUrl) {
 
 export async function runInternalJob({ name, serviceUrl, path, body = {} }) {
   try {
+    await loadSecret(); // SERVICE_SECRET may live only in AWS Secrets Manager
     await waitForHealth(serviceUrl);
     const data = await internalPost(serviceUrl, path, body);
     console.log(`[cron:${name}] ${new Date().toISOString()} →`, JSON.stringify(data));

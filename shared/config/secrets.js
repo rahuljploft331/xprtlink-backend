@@ -40,12 +40,29 @@ export async function loadSecret() {
     const cmd = new GetSecretValueCommand({ SecretId: AWS_SECRET_NAME });
     const resp = await client.send(cmd);
     cachedSecret = JSON.parse(resp.SecretString ?? "{}");
+    // Code that reads process.env directly (Apple, FCM, SERVICE_SECRET, …) needs the values there too.
+    const filled = applySecretToEnv(cachedSecret);
+    console.info(`[Secrets] Loaded ${Object.keys(cachedSecret).length} keys from AWS Secrets Manager "${AWS_SECRET_NAME}"; ${filled.length} not set in .env: ${filled.join(", ") || "none"}`);
     return cachedSecret;
   } catch (error) {
     console.warn(`[Secrets] Unable to fetch from AWS Secrets Manager (${error.name || 'Error'}) – falling back to local .env`);
     cachedSecret = {}; // Use fallback
   }
   return cachedSecret;
+}
+
+/**
+ * Copy secret values into `env` for keys that are unset or empty, so .env still wins.
+ * Returns the key names it filled (never values).
+ */
+export function applySecretToEnv(secret, env = process.env) {
+  const filled = [];
+  for (const [key, value] of Object.entries(secret ?? {})) {
+    if ((env[key] !== undefined && env[key] !== "") || value === null || value === undefined) continue;
+    env[key] = typeof value === "object" ? JSON.stringify(value) : String(value);
+    filled.push(key);
+  }
+  return filled;
 }
 
 export async function getSecret(key, fallback = undefined) {

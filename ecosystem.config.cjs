@@ -18,9 +18,7 @@ const portMap = {
 const baseEnv = {
   ...dotenvParsed,
   NODE_ENV: process.env.NODE_ENV || "development",
-  JWT_SECRET: process.env.JWT_SECRET,
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || "7d",
-  SERVICE_SECRET: process.env.SERVICE_SECRET,
   CORS_ORIGIN: process.env.CORS_ORIGIN || "*",
   LOG_LEVEL: process.env.LOG_LEVEL || "info",
   NODE_OPTIONS: process.env.NODE_OPTIONS || "--dns-result-order=ipv4first",
