@@ -17,7 +17,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const { limit } = parsePagination(req.query, { defaultLimit: 10, maxLimit: 50 });
     const categoryId = req.query.categoryId;
-    const data = await svc.getFeatured(limit, categoryId);
+    const data = await svc.getFeatured(limit, categoryId, req.auth);
     return ResponseFormatter.success(res, { message: getMessage("featuredExperts"), data });
   })
 );
@@ -28,15 +28,16 @@ router.get(
   asyncHandler(async (req, res) => {
     const { limit } = parsePagination(req.query, { defaultLimit: 10, maxLimit: 50 });
     const categoryId = req.query.categoryId;
-    const data = await svc.getTrending(limit, categoryId);
+    const data = await svc.getTrending(limit, categoryId, req.auth);
     return ResponseFormatter.success(res, { message: getMessage("trendingExperts"), data });
   })
 );
 
 router.get(
     "/banners/public",
+    optionalAuthenticate,
     asyncHandler(async (req, res) => {
-      const data = await bannerCtrl.getPublicBanners(req.query.categoryId, req.query);
+      const data = await bannerCtrl.getPublicBanners(req.query.categoryId, req.query, req.auth);
       return ResponseFormatter.success(res, { data });
   })
 );

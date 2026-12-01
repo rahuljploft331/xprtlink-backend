@@ -1326,7 +1326,7 @@ export async function getRecentlyViewed(auth, query) {
     }),
   ]);
   const items = rows.map((r) => ({
-    ...toExpertPublicDto(r.expert),
+    ...toExpertPublicDto(r.expert, { viewerUserId: auth.userId }),
     viewedAt: r.viewedAt.toISOString(),
   }));
   return paginatedResult(items, { page, limit, total });
@@ -1368,7 +1368,7 @@ export async function getSavedExperts(auth, query) {
     }),
   ]);
   const items = rows.map((r) => ({
-    ...toExpertPublicDto(r.expert),
+    ...toExpertPublicDto(r.expert, { viewerUserId: auth.userId }),
     savedAt: r.createdAt.toISOString(),
   }));
   return paginatedResult(items, { page, limit, total });

@@ -174,7 +174,7 @@ export const recordBannerClick = async (bannerId, viewerKey) => {
   await bumpBannerStats([banner.id], { clicks: 1, uniqueClicks: count });
 };
 
-export const getPublicBanners = async (categoryId, query = {}) => {
+export const getPublicBanners = async (categoryId, query = {}, auth = null) => {
   const db = getDb();
   const { limit, skip } = parsePagination(query, { defaultLimit: 20 });
   
@@ -237,6 +237,7 @@ export const getPublicBanners = async (categoryId, query = {}) => {
       category: b.expert.categories?.[0]?.name,
       categorySlug: b.expert.categories?.[0]?.slug,
       plan: b.expert.subscriptions[0]?.plan?.name || "Core",
+      isOwnProfile: Boolean(auth?.userId) && b.expert.userId === auth.userId,
     }
   }));
 };

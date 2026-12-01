@@ -1486,7 +1486,7 @@ export async function getMyReports(auth) {
   return reports.map((r) => {
     const dto = toExpertReportDto(r);
     if (r.expert) {
-      dto.expert = toExpertPublicDto(r.expert, { categories: r.expert.categories });
+      dto.expert = toExpertPublicDto(r.expert, { categories: r.expert.categories, viewerUserId: auth.userId });
     }
     return dto;
   });

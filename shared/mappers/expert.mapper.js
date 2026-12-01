@@ -8,7 +8,8 @@ export function toCategoryRefDto(category) {
   };
 }
 
-export function toExpertPublicDto(expert, { categories, isSaved } = {}) {
+// viewerUserId: signed-in user's id; isOwnProfile lets clients disable chat/consult on their own expert card.
+export function toExpertPublicDto(expert, { categories, isSaved, viewerUserId } = {}) {
   const cats = categories ?? expert.categories ?? [];
   return {
     id: expert.id,
@@ -31,6 +32,7 @@ export function toExpertPublicDto(expert, { categories, isSaved } = {}) {
     reviewCount: expert.ratingCount,
     foundingMember: expert.foundingMember,
     isFeatured: expert.isFeatured ?? false,
+    isOwnProfile: Boolean(viewerUserId) && expert.userId === viewerUserId,
     ...(isSaved !== undefined ? { isSaved } : {}),
   };
 }
@@ -47,7 +49,7 @@ export function toExpertMeDto(
   }
 ) {
   return {
-    ...toExpertPublicDto(expert, { categories }),
+    ...toExpertPublicDto(expert, { categories, viewerUserId: user.id }),
     userId: user.id,
     email: user.email,
     phone: user.phone,

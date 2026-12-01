@@ -47,7 +47,7 @@ function activeBoostRank(expert) {
  * Rating / founding-member are only tiebreakers. All candidates must still satisfy
  * marketplace eligibility (approved + search-eligible) and also appear in normal search.
  */
-export async function getFeatured(limit = 10, categoryId = null) {
+export async function getFeatured(limit = 10, categoryId = null, auth = null) {
   const db = getDb();
   const now = new Date();
   const include = {
@@ -114,7 +114,7 @@ export async function getFeatured(limit = 10, categoryId = null) {
     selected = [...pinned, ...backfill.slice(0, limit - pinned.length)];
   }
 
-  return selected.map((e) => toExpertPublicDto(e, { categories: e.categories }));
+  return selected.map((e) => toExpertPublicDto(e, { categories: e.categories, viewerUserId: auth?.userId }));
 }
 
 /**
@@ -122,8 +122,8 @@ export async function getFeatured(limit = 10, categoryId = null) {
  * Currently reuses getFeatured() logic as requested by the client,
  * to be updated later with actual trending calculation (e.g. by activity/popularity).
  */
-export async function getTrending(limit = 10, categoryId = null) {
-  return getFeatured(limit, categoryId);
+export async function getTrending(limit = 10, categoryId = null, auth = null) {
+  return getFeatured(limit, categoryId, auth);
 }
 
 
@@ -228,7 +228,7 @@ async function searchExpertsOnce(query, auth) {
     }
 
     const items = paged.map((e) => ({
-      ...toExpertPublicDto(e, { categories: e.categories, isSaved: savedIds.has(e.id) }),
+      ...toExpertPublicDto(e, { categories: e.categories, isSaved: savedIds.has(e.id), viewerUserId: auth?.userId }),
       distance: Math.round(nearestDistance(customerLat, customerLng, e.serviceAreas) * 10) / 10,
     }));
     return paginatedResult(items, { page, limit, total });
@@ -260,7 +260,7 @@ async function searchExpertsOnce(query, auth) {
   }
 
   const items = experts.map((e) =>
-    toExpertPublicDto(e, { categories: e.categories, isSaved: savedIds.has(e.id) })
+    toExpertPublicDto(e, { categories: e.categories, isSaved: savedIds.has(e.id), viewerUserId: auth?.userId })
   );
   return paginatedResult(items, { page, limit, total });
 }
@@ -331,7 +331,7 @@ export async function getExpertById(id, auth) {
     select: { id: true, mediaUrl: true, linkUrl: true, text: true },
     orderBy: { createdAt: "desc" },
   });
-  return { ...toExpertPublicDto(expert, { categories: expert.categories, isSaved }), banners };
+  return { ...toExpertPublicDto(expert, { categories: expert.categories, isSaved, viewerUserId: auth?.userId }), banners };
 }
 
 export async function getExpertReviews(id, query) {
