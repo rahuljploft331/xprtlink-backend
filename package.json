@@ -18,6 +18,7 @@
     "pm2:delete": "pm2 delete ecosystem.config.cjs",
     "pm2:logs": "pm2 logs",
     "pm2:status": "pm2 status",
+    "pm2:save": "pm2 save",
     "env:check": "node scripts/env-check.js",
     "seed": "node scripts/seed.js",
     "reset": "node scripts/reset.js",
