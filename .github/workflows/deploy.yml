@@ -78,6 +78,9 @@ jobs:
             echo \"=== Restarting PM2 Microservices ===\"
             pnpm pm2:start || pnpm pm2:restart
 
+            echo \"=== Saving PM2 process list (restored on reboot) ===\"
+            pnpm pm2:save
+
             echo \"=== PM2 Status ===\"
             pnpm pm2:status
           '"
