@@ -1,12 +1,17 @@
 name: Deploy XprtLink Backend Microservices
 
+# Branch -> server:
+#   main -> existing dev server  (secrets: SERVER_HOST, SERVER_USER, SSH_PRIVATE_KEY)
+#   prod -> production server    (secrets: PROD_SERVER_HOST, PROD_SERVER_USER, PROD_SSH_PRIVATE_KEY)
 on:
   push:
     branches:
       - main
+      - prod
 
+# One queue per branch so a dev deploy never waits on (or cancels) a prod deploy.
 concurrency:
-  group: backend-deploy
+  group: backend-deploy-${{ github.ref_name }}
   cancel-in-progress: false
 
 env:
@@ -14,18 +19,36 @@ env:
 
 jobs:
   build-and-deploy:
-    name: Build, Migrate & Deploy Backend.
+    name: Build, Migrate & Deploy Backend (${{ github.ref_name }})
     runs-on: ubuntu-latest
+    env:
+      BRANCH: ${{ github.ref_name }}
+      SERVER_HOST: ${{ github.ref_name == 'prod' && secrets.PROD_SERVER_HOST || secrets.SERVER_HOST }}
+      SERVER_USER: ${{ github.ref_name == 'prod' && secrets.PROD_SERVER_USER || secrets.SERVER_USER }}
+      SSH_PRIVATE_KEY: ${{ github.ref_name == 'prod' && secrets.PROD_SSH_PRIVATE_KEY || secrets.SSH_PRIVATE_KEY }}
 
     steps:
+      # The expressions above fall back to the dev secrets when a PROD_* secret is empty.
+      # Without this guard a missing PROD_* secret would silently deploy prod code to the dev server.
+      - name: Guard - prod secrets must exist
+        if: github.ref_name == 'prod'
+        env:
+          PROD_SERVER_HOST: ${{ secrets.PROD_SERVER_HOST }}
+          PROD_SERVER_USER: ${{ secrets.PROD_SERVER_USER }}
+          PROD_SSH_PRIVATE_KEY: ${{ secrets.PROD_SSH_PRIVATE_KEY }}
+        run: |
+          for v in PROD_SERVER_HOST PROD_SERVER_USER PROD_SSH_PRIVATE_KEY; do
+            [ -n "${!v}" ] || { echo "::error::Repository secret $v is not set; refusing to deploy prod"; exit 1; }
+          done
+
       - name: Deploy via Git Pull, Migrate & Reload PM2
         run: |
           mkdir -p ~/.ssh
           eval $(ssh-agent -s)
-          printf "%s\n" "${{ secrets.SSH_PRIVATE_KEY }}" | tr -d '\r' | ssh-add -
-          ssh-keyscan -H ${{ secrets.SERVER_HOST }} >> ~/.ssh/known_hosts
+          printf "%s\n" "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
+          ssh-keyscan -H "$SERVER_HOST" >> ~/.ssh/known_hosts
 
-          ssh ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} "bash -l -c '
+          ssh "$SERVER_USER@$SERVER_HOST" "bash -l -c '
             set -e
             export PATH=\$PATH:\$HOME/.local/share/pnpm:\$HOME/.nvm/versions/node/\$(ls \$HOME/.nvm/versions/node 2>/dev/null | tail -n 1)/bin:/usr/local/bin:/usr/bin
             export PNPM_HOME=\"\$HOME/.local/share/pnpm\"
@@ -34,8 +57,10 @@ jobs:
 
             cd ${{ env.TARGET_DIR }}
 
-            echo \"=== Fetching latest code via Git Pull ===\"
-            git pull origin main
+            echo \"=== Fetching latest code ($BRANCH) ===\"
+            # checkout -B (not pull) so the server checkout can switch to this branch on first deploy.
+            git fetch origin $BRANCH
+            git checkout -B $BRANCH FETCH_HEAD
 
             echo \"=== Installing dependencies on server ===\"
             pnpm install --frozen-lockfile --ignore-scripts
