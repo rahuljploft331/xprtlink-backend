@@ -101,6 +101,12 @@ const cronJobs = [
     cron: process.env.EXPIRE_SUBSCRIPTIONS_CRON || "30 2 * * *", // 02:30 daily
   },
   {
+    name: "admin-purge-deleted-accounts",
+    service: "admin-service",
+    script: "scripts/run-purge-deleted-accounts.js",
+    cron: process.env.ACCOUNT_PURGE_CRON || "40 3 * * *", // 03:40 daily; dry run unless ACCOUNT_PURGE_ENABLED=true
+  },
+  {
     name: "engagement-expire-quotes",
     service: "engagement-service",
     script: "scripts/run-expire-quotes.js",
