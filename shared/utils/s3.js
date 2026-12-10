@@ -140,3 +140,14 @@ export async function moveS3Object(sourceKey, destinationKey) {
     throw err;
   }
 }
+
+/** Delete one object. Resolves true when S3 confirms (a missing key also counts), false on any error. */
+export async function deleteS3Object(key) {
+  try {
+    await getS3Client().send(new DeleteObjectCommand({ Bucket: getS3BucketName(), Key: key }));
+    return true;
+  } catch (err) {
+    log.error({ err: err.message }, "[S3] deleteS3Object failed");
+    return false;
+  }
+}

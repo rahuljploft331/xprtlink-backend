@@ -299,6 +299,7 @@ model User {
   termsAcceptedAt   DateTime?  @map("terms_accepted_at") @db.Timestamptz(6)
   status            UserStatus @default(active)
   deletedAt         DateTime?  @map("deleted_at") @db.Timestamptz(6)
+  purgedAt          DateTime?  @map("purged_at") @db.Timestamptz(6)
   passwordUpdatedAt DateTime?  @map("password_updated_at") @db.Timestamptz(6)
   createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
