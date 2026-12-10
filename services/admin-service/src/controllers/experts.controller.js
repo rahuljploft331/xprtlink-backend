@@ -6,6 +6,7 @@ import { getMessage } from "@xprtlink/shared/utils/messages.js";
 import { logAdminAction } from "#utils/audit.js";
 import { adminSetFeaturedSchema } from "@xprtlink/shared/contracts/expert.schema.js";
 import { sendEmail, renderEmailTemplate } from "@xprtlink/shared/lib/email.js";
+import { cancelBillingForDeletedUser } from "@xprtlink/shared/lib/billingHooks.js";
 import { logger } from "@xprtlink/shared/lib/logger.js";
 const log = logger.child({ module: "experts.controller" });
 
@@ -292,6 +293,8 @@ export async function update(req, res, next) {
       }
     });
 
+    if (status === "deleted") await cancelBillingForDeletedUser(expert.id);
+
     if (typeof foundingMember === "boolean" && foundingMember !== expertProfile.foundingMember) {
       await logAdminAction(req, "expert.setFoundingMember", "ExpertProfile", expertProfile.id, { foundingMember });
     }
@@ -548,9 +551,10 @@ export async function remove(req, res, next) {
         },
       });
 
-      // 3. Cancel any active expert subscriptions
+      // 3. Cancel any active expert subscriptions. Stripe ones are left for billing-service, which
+      // flips them only after Stripe confirms (marking them here would hide them from the sweep).
       await tx.expertSubscription.updateMany({
-        where: { expertProfileId: expertProfile.id, status: "active" },
+        where: { expertProfileId: expertProfile.id, status: "active", store: { not: "stripe" } },
         data: { status: "canceled", canceledAt: new Date() },
       });
 
@@ -570,6 +574,9 @@ export async function remove(req, res, next) {
         where: { userId },
       });
     });
+
+    // Stop Stripe billing (an expert profile may hang off this user too).
+    await cancelBillingForDeletedUser(userId);
 
     // Invalidate in-memory userStatusCache
     try {

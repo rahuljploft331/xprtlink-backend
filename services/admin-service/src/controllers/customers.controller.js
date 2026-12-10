@@ -4,6 +4,7 @@ import { resolveMediaUrl } from "@xprtlink/shared/mappers/common.js";
 import { parsePagination } from "@xprtlink/shared/utils/pagination.js";
 import { getMessage } from "@xprtlink/shared/utils/messages.js";
 import { logAdminAction } from "#utils/audit.js";
+import { cancelBillingForDeletedUser } from "@xprtlink/shared/lib/billingHooks.js";
 import { logger } from "@xprtlink/shared/lib/logger.js";
 const log = logger.child({ module: "customers.controller" });
 
@@ -177,6 +178,8 @@ export async function update(req, res, next) {
         customerProfile: true
       }
     });
+
+    if (status === "deleted") await cancelBillingForDeletedUser(customer.id);
 
     return ResponseFormatter.success(res, { data: customer });
   } catch (err) {
@@ -394,12 +397,16 @@ export async function remove(req, res, next) {
           },
         });
 
+        // Stripe rows stay live here; billing-service cancels them at Stripe and then flips them.
         await tx.expertSubscription.updateMany({
-          where: { expertProfileId: user.expertProfile.id, status: "active" },
+          where: { expertProfileId: user.expertProfile.id, status: "active", store: { not: "stripe" } },
           data: { status: "canceled", canceledAt: new Date() },
         });
       }
     });
+
+    // Stop Stripe billing (an expert profile may hang off this user too).
+    await cancelBillingForDeletedUser(user.id);
 
     // Invalidate in-memory userStatusCache
     try {

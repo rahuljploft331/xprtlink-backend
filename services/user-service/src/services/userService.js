@@ -15,6 +15,7 @@ import { toAuthSessionDto } from "@xprtlink/shared/mappers/auth.mapper.js";
 import { toCustomerMeDto, toCustomerPublicDto } from "@xprtlink/shared/mappers/customer.mapper.js";
 import { toExpertPublicDto } from "@xprtlink/shared/mappers/expert.mapper.js";
 import { badRequest, conflict, notFound, unauthorized, forbidden } from "@xprtlink/shared/utils/errors.js";
+import { cancelBillingForDeletedUser } from "@xprtlink/shared/lib/billingHooks.js";
 import { parsePagination, paginatedResult } from "@xprtlink/shared/utils/pagination.js";
 import { DEFAULT_NOTIFICATION_PREFERENCES } from "@xprtlink/shared/constants/index.js";
 
@@ -1301,6 +1302,8 @@ export async function deleteCustomerAccount(auth) {
     where: { id: auth.userId },
     data: { status: "deleted", deletedAt: new Date(), firebaseUid: null },
   });
+  // One user row can hold an expert profile too: stop its Stripe billing.
+  await cancelBillingForDeletedUser(auth.userId);
   return { deleted: true };
 }
 

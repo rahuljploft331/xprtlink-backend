@@ -149,6 +149,24 @@ router.post(
 );
 
 /**
+ * POST /api/v1/billing/subscriptions/cancel-for-user
+ * Internal-only — called by user/expert/admin services right after an account is deleted,
+ * so a Stripe subscription stops billing. Idempotent; no stripeGuard so a missing key is reported, not a 503.
+ */
+router.post(
+  "/subscriptions/cancel-for-user",
+  internalServiceGuard,
+  asyncHandler(async (req, res) => {
+    const userId = String(req.body?.userId ?? "");
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) {
+      return res.status(400).json({ success: false, message: "userId must be a UUID", code: "VALIDATION_ERROR" });
+    }
+    const data = await svc.cancelStripeSubscriptionsForUser(userId);
+    return ResponseFormatter.success(res, { message: "Stripe subscriptions cancelled", data });
+  })
+);
+
+/**
  * POST /api/v1/billing/admin/plans/:id/web-pricing
  * Internal-only — called by admin-service (which has no Stripe client).
  */

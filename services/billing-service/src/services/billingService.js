@@ -2565,6 +2565,53 @@ export async function cancelSubscription(auth) {
  * Finds all active subscriptions where cancelAtPeriodEnd=true AND currentPeriodEnd
  * has passed, then flips them to 'canceled'.
  */
+// Statuses that can still be billed or renewed.
+const LIVE_SUBSCRIPTION_STATUSES = ["active", "grace_period", "on_hold"];
+
+async function cancelStripeRows(db, rows) {
+  const out = { canceled: 0, failed: 0 };
+  for (const row of rows) {
+    try {
+      await stripeSvc.cancelStripeSubscriptionNow(row.externalSubscriptionId);
+      await db.expertSubscription.update({
+        where: { id: row.id },
+        data: { status: "canceled", canceledAt: new Date(), cancelAtPeriodEnd: false },
+      });
+      out.canceled += 1;
+    } catch (err) {
+      // Row stays live so the daily sweep retries; ids only in the log.
+      out.failed += 1;
+      log.error(`[cancelStripeForDeletedUser] sub=${row.id} failed: ${err.message}`);
+    }
+  }
+  return out;
+}
+
+/**
+ * Stop Stripe billing for an account that was just deleted. Apple/Google subscriptions
+ * cannot be cancelled server-side and are left alone (the user is told to cancel in the store).
+ * Idempotent; failures keep the row live for the sweep below.
+ */
+export async function cancelStripeSubscriptionsForUser(userId) {
+  const db = getDb();
+  const rows = await db.expertSubscription.findMany({
+    where: { store: "stripe", status: { in: LIVE_SUBSCRIPTION_STATUSES }, expert: { userId } },
+    select: { id: true, externalSubscriptionId: true },
+  });
+  return cancelStripeRows(db, rows);
+}
+
+/** Safety net: accounts deleted before this hook existed, or whose Stripe call failed. */
+export async function cancelStripeSubscriptionsForDeletedUsers({ limit = 100 } = {}) {
+  const db = getDb();
+  const rows = await db.expertSubscription.findMany({
+    where: { store: "stripe", status: { in: LIVE_SUBSCRIPTION_STATUSES }, expert: { user: { status: "deleted" } } },
+    select: { id: true, externalSubscriptionId: true },
+    take: limit,
+  });
+  return cancelStripeRows(db, rows);
+}
+
 export async function expireSubscriptions() {
   const db = getDb();
   const now = new Date();
@@ -2679,7 +2726,15 @@ export async function expireSubscriptions() {
     }
   }
 
-  return { expired: result.count };
+  // Deleted accounts must not keep being billed: retry any Stripe cancel that failed or was missed.
+  let deletedAccounts = { canceled: 0, failed: 0 };
+  try {
+    deletedAccounts = await cancelStripeSubscriptionsForDeletedUsers();
+  } catch (err) {
+    log.error(`[expireSubscriptions] deleted-account sweep failed: ${err.message}`);
+  }
+
+  return { expired: result.count, deletedAccountsCanceled: deletedAccounts.canceled, deletedAccountsFailed: deletedAccounts.failed };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
