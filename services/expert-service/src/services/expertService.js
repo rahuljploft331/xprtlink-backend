@@ -12,6 +12,7 @@ import {
 import { amountToCents } from "@xprtlink/shared/mappers/common.js";
 import { badRequest, notFound, unauthorized } from "@xprtlink/shared/utils/errors.js";
 import { getMessage } from "@xprtlink/shared/utils/messages.js";
+import { cancelBillingForDeletedUser } from "@xprtlink/shared/lib/billingHooks.js";
 import { liveBannerWhere } from "@xprtlink/shared/lib/bannerVisibility.js";
 import { anyWordWhere, buildVocabulary, closestWord, expandWord, matchScore, tokenize } from "./searchText.js";
 import { parsePagination, paginatedResult } from "@xprtlink/shared/utils/pagination.js";
@@ -1014,6 +1015,7 @@ export async function deleteExpertAccount(auth) {
       }
     });
   });
-  
+
+  await cancelBillingForDeletedUser(auth.userId);
   return { deleted: true };
 }

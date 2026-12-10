@@ -179,6 +179,19 @@ export async function setStripeCancelAtPeriodEnd(stripeSubscriptionId) {
   return sdk.subscriptions.update(stripeSubscriptionId, { cancel_at_period_end: true });
 }
 
+/** Cancel a subscription right now (no refund). Already canceled or unknown counts as done. */
+export async function cancelStripeSubscriptionNow(stripeSubscriptionId) {
+  const sdk = requireStripe();
+  try {
+    const sub = await sdk.subscriptions.retrieve(stripeSubscriptionId);
+    if (sub.status === "canceled") return sub;
+    return await sdk.subscriptions.cancel(stripeSubscriptionId);
+  } catch (err) {
+    if (err?.code === "resource_missing") return null;
+    throw err;
+  }
+}
+
 /** The Stripe Product id a Price belongs to (used to recognise plans across old and new Prices). */
 export async function getPriceProductId(priceId) {
   const price = await requireStripe().prices.retrieve(priceId);
