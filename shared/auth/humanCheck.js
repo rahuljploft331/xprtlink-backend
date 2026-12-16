@@ -45,11 +45,10 @@ export function evaluateHumanCheck(hc, now = Date.now()) {
   const reasons = [];
 
   const [iat, nonce, sig] = hc.token.split(".");
-  const expected = iat && nonce ? sign(`${iat}.${nonce}`) : "";
-  const valid =
-    typeof sig === "string" &&
-    sig.length === expected.length &&
-    crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
+  const expected = Buffer.from(iat && nonce ? sign(`${iat}.${nonce}`) : "");
+  const given = Buffer.from(typeof sig === "string" ? sig : "");
+  // compare byte lengths: timingSafeEqual throws on a mismatch (e.g. non-ASCII junk), which would be a 500
+  const valid = expected.length > 0 && given.length === expected.length && crypto.timingSafeEqual(given, expected);
   if (!valid) return ["invalid"];
 
   const age = now - Number(iat);
