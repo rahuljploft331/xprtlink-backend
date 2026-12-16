@@ -191,16 +191,17 @@ export async function createAndDeliverOtp({
   const { ttlMs } = getOtpConfig();
 
   await assertOtpResendAllowed({ email, phone, purpose });
+  const resolvedChannel = channel ?? (phone ? "phone" : "email");
+  // Before revoking: a capped user keeps the code they already have.
+  if (resolvedChannel === "phone" && !skipDelivery) await assertSmsBudget(phone);
   await revokePendingOtpChallenges({ email, phone, purpose, userId });
 
-  const resolvedChannel = channel ?? (phone ? "phone" : "email");
   let code = null;
   let codeHash = "TWILIO_VERIFY";
 
   if (skipDelivery) {
     codeHash = await hashToken("DUMMY_NEVER_MATCHES");
   } else if (resolvedChannel === "phone") {
-    await assertSmsBudget(phone);
     await deliverOtp({ email, phone, code: null, purpose, channel: resolvedChannel });
   } else {
     code = generateOtpCode();
