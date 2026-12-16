@@ -52,7 +52,15 @@ async function sendEmailOtp({ email, code, purpose }) {
   });
 }
 
+// SMS OTP goes to U.S./Canada (+1) numbers only: blocks SMS-pumping to premium foreign routes (Dec 2026 attack).
+const SMS_OTP_ALLOWED_PHONE = /^\+1\d{10}$/;
+
 async function sendSmsOtp({ phone, purpose }) {
+  if (!SMS_OTP_ALLOWED_PHONE.test(phone)) {
+    log.warn({ countryPrefix: String(phone).slice(0, 4), purpose }, "[otp] blocked SMS to non-+1 number");
+    throw badRequest("smsOtpUsOnly", "SMS_COUNTRY_NOT_SUPPORTED", "phone");
+  }
+
   const accountSid = getSecretSync("TWILIO_ACCOUNT_SID");
   const authToken = getSecretSync("TWILIO_AUTH_TOKEN");
   const verifyServiceSid = getSecretSync("TWILIO_VERIFY_SERVICE_SID");
