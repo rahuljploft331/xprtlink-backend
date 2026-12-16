@@ -44,6 +44,8 @@ export const defaultRateLimiter = createRateLimiter();
 export const authRateLimiter = createRateLimiter({
   windowMs: Number(process.env.RATE_LIMIT_AUTH_WINDOW_MS || 15 * 60 * 1000),
   max: Number(process.env.RATE_LIMIT_AUTH_MAX || 10),
+  // The bot-check token is fetched on every signup/login page load; it must not eat the 10 auth attempts.
+  skip: (req) => req.path === "/human-check",
   message: {
     success: false,
     message: "Too many authentication attempts, please try again later.",
