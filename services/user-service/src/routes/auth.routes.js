@@ -17,6 +17,7 @@ import {
   forgotPasswordRequestSchema,
 } from "@xprtlink/shared/contracts";
 import * as svc from "../services/userService.js";
+import { issueHumanCheckToken, humanCheckForSms } from "@xprtlink/shared/auth/humanCheck.js";
 import { platformFromRequest, tagSignupPlatform } from "@xprtlink/shared/lib/signupPlatform.js";
 
 // Signups create the expert/customer profile on these routes: website from the browser user agent,
@@ -27,6 +28,12 @@ import { getMessage } from "@xprtlink/shared/utils/messages.js";
 // Rate limiting is handled by api-gateway. Service-level limiters were creating a global bucket.
 
 const router = Router();
+
+// Signed page token for the website's self-hosted bot check (see shared/auth/humanCheck.js).
+router.get("/human-check", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  return ResponseFormatter.success(res, { message: "ok", data: { token: issueHumanCheckToken() } });
+});
 
 router.get(
   "/session",
@@ -47,6 +54,7 @@ router.get(
 
 router.post(
   "/register",
+  humanCheckForSms,
   asyncHandler(async (req, res) => {
     const body = registerRequestSchema.parse(req.body);
     const data = await svc.register(body);
@@ -56,6 +64,7 @@ router.post(
 
 router.post(
   "/login",
+  humanCheckForSms,
   asyncHandler(async (req, res) => {
     const body = loginRequestSchema.parse(req.body);
     const data = await svc.login(body);
@@ -103,6 +112,7 @@ router.post(
 
 router.post(
   "/otp/send",
+  humanCheckForSms,
   asyncHandler(async (req, res) => {
     const body = otpSendRequestSchema.parse(req.body);
     const data = await svc.sendOtp(body);
@@ -122,6 +132,7 @@ router.post(
 
 router.post(
   "/otp/resend",
+  humanCheckForSms,
   asyncHandler(async (req, res) => {
     const body = otpSendRequestSchema.parse(req.body);
     const data = await svc.resendOtp(body);
@@ -131,6 +142,7 @@ router.post(
 
 router.post(
   "/password/forgot",
+  humanCheckForSms,
   asyncHandler(async (req, res) => {
     const body = forgotPasswordRequestSchema.parse(req.body);
     const data = await svc.forgotPassword({ ...body, purpose: "reset_password" });
@@ -190,6 +202,7 @@ router.post(
 
 router.post(
   "/social/complete",
+  humanCheckForSms,
   asyncHandler(async (req, res) => {
     const body = socialCompleteRequestSchema.parse(req.body);
     const data = await svc.socialComplete(body);

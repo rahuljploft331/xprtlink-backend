@@ -2,7 +2,42 @@ import crypto from "crypto";
 import { getDb } from "../db/getClient.js";
 import { hashToken, verifyTokenHash } from "./password.js";
 import { deliverOtp, getOtpConfig } from "./otpDelivery.js";
-import { badRequest } from "../utils/errors.js";
+import { AppError, badRequest } from "../utils/errors.js";
+import { getMessage } from "../utils/messages.js";
+import { logger } from "../lib/logger.js";
+
+const log = logger.child({ module: "otp" });
+
+/**
+ * SMS cost guard (Dec 2026 SMS-pumping attack): caps texts per phone per day and
+ * across the whole platform per hour, so no caller (web, app, script) can run up the bill.
+ * Counts only rows of real Twilio sends; decoy/email challenges never hit Twilio.
+ * shortcut: count-then-send can overshoot by a few under concurrent bursts; fine for a cost cap.
+ */
+export async function assertSmsBudget(phone) {
+  const db = getDb();
+  const now = Date.now();
+  const perPhoneMax = parseInt(process.env.SMS_OTP_PHONE_DAILY_MAX || "5", 10);
+  const globalHourlyMax = parseInt(process.env.SMS_OTP_GLOBAL_HOURLY_MAX || "30", 10);
+
+  const [phoneCount, hourCount] = await Promise.all([
+    db.otpChallenge.count({
+      where: { phone, codeHash: "TWILIO_VERIFY", createdAt: { gt: new Date(now - 24 * 60 * 60 * 1000) } },
+    }),
+    db.otpChallenge.count({
+      where: { codeHash: "TWILIO_VERIFY", createdAt: { gt: new Date(now - 60 * 60 * 1000) } },
+    }),
+  ]);
+
+  if (hourCount >= globalHourlyMax) {
+    log.error({ hourCount, globalHourlyMax }, "[sms-budget] global hourly SMS budget reached; SMS paused");
+    throw new AppError(getMessage("smsTemporarilyUnavailable"), { statusCode: 429, code: "SMS_BUDGET_EXCEEDED", field: "phone" });
+  }
+  if (phoneCount >= perPhoneMax) {
+    log.warn({ countryPrefix: phone.slice(0, 4), phoneCount }, "[sms-budget] per-phone daily SMS limit reached");
+    throw new AppError(getMessage("smsDailyLimitReached"), { statusCode: 429, code: "SMS_DAILY_LIMIT", field: "phone" });
+  }
+}
 
 export function generateOtpCode() {
   if (
@@ -165,6 +200,7 @@ export async function createAndDeliverOtp({
   if (skipDelivery) {
     codeHash = await hashToken("DUMMY_NEVER_MATCHES");
   } else if (resolvedChannel === "phone") {
+    await assertSmsBudget(phone);
     await deliverOtp({ email, phone, code: null, purpose, channel: resolvedChannel });
   } else {
     code = generateOtpCode();
